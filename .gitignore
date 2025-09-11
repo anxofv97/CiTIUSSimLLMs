@@ -1,0 +1,33 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environment
+transformers_env/
+venv/
+.env/
+
+# VS Code settings
+.vscode/
+
+# Logs
+logs/
+*.log
+
+# Data outputs
+data_out/
+
+# Token or secret files
+token_hf
+
+# Test outputs
+*.out
+*.tmp
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
