@@ -10,8 +10,11 @@ Este proyecto tiene como objetivo realizar una simulación de los hábitos de b�
 ## Instalación
 
 ```bash
-git clone https://github.com/tu-usuario/sim-llms.git
+git clone https://gitlab.citius.gal/anxo.fernandez/Sim-llms.git
 cd sim-llms
+mkdir logs data_out
+(OPTIONAL) python3 -m venv ENV_NAME
+(OPTIONAL) source ENV_NAME/bin/activate
 pip install -r requirements.txt
 ```
 
@@ -29,7 +32,9 @@ python3 main.py
 sim-llms/
 ├── src/
 ├── tests/
+├── main.py
 ├── README.md
+├── logging_config.json
 └── requirements.txt
 ```
 
