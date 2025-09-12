@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import re
 import pandas as pd
 import logging
 import logging.config
@@ -9,6 +10,7 @@ from nltk.translate.bleu_score import corpus_bleu, SmoothingFunction
 from bert_score import score as bert_score
 
 from .aux import remove_stopwords, remove_duplicates, next_poisson
+from .llm import run_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +47,7 @@ def initial_query_baseline_selection(source_articles, REPEAT_GEN=1):
 
     REPEAT_GEN: Number of times to repeat the random query generation for averaging results.
     """
-    logger.info("Running baseline simulation...")
+    logger.info("Running initial query baseline selection...")
     logger.info("Cleaning Data...")
     # Include headline for both first_para and full_text
     source_articles["first_para"] = source_articles["headline"] + ' ' + source_articles["first_para"]
@@ -91,12 +93,24 @@ def initial_query_baseline_selection(source_articles, REPEAT_GEN=1):
                 selection_dict[mode][url].append(selection_list)
     return selection_dict
 
-def calculate_metrics_queries(selection_dict, first_search_results):
+def calculate_metrics_queries(selection_dict, first_search_results, file_name="./data_out/baseline_results.json"):
+    """
+    Calculate BLEU and BERTScore for the selection_dict against the first_search_results.
+
+    selection_dict: dict with structure {mode: {url: [list of tokenized queries]}}
+    first_search_results: DataFrame with columns 'article' (url) and 'query' (reference query)
+    """
+    print("--------------------------------")
+    print(selection_dict)
+    print("--------------------------------")
     # Prepare references dictionary: url -> list of tokenized queries
     ref_dict = {}
     for _, row in first_search_results.iterrows():
         url = row["article"]
         query = row["query"]
+        # Remove special characters and extra spaces from reference queries
+        query = re.sub(r'\W', ' ', query)
+        query = re.sub(r'\s+', ' ', query)
         if pd.notna(query):
             tokens = nltk.word_tokenize(str(query).lower())
             if url not in ref_dict:
@@ -117,7 +131,7 @@ def calculate_metrics_queries(selection_dict, first_search_results):
                         hypotheses.append(sel)
                         references.append(refs) 
         if hypotheses and references:
-            bleu = corpus_bleu(references, hypotheses, smoothing_function=smoothie)
+            bleu = corpus_bleu(references, hypotheses, weights=(1,0,0,0), smoothing_function=smoothie)
             bleu_scores[mode] = bleu
         else:
             bleu_scores[mode] = 0.0
@@ -150,10 +164,47 @@ def calculate_metrics_queries(selection_dict, first_search_results):
     for mode, score in bert_scores.items():
         logger.info(f" - {mode}: {score:.4f}")
 
-    # Get number of repetitions for one mode and URL
-    num_repetitions = len(selection_dict["random_headline"][list(selection_dict["random_headline"].keys())[0]])
-
     # Dump dict results to file
-    with open("./data_out/baseline_results.json", "w") as f:
-        json.dump({"BLEU": bleu_scores, "BERTScore": bert_scores, "num_repetitions": num_repetitions}, f, indent=4)
+    with open(file_name, "w") as f:
+        json.dump({"BLEU": bleu_scores, "BERTScore": bert_scores}, f, indent=4)
     return bleu_scores, bert_scores
+
+def initial_query_llm(source_articles, prompt, instructions=None):
+    """
+    Run a baseline simulation with random and popular query selection strategies.
+
+    REPEAT_GEN: Number of times to repeat the random query generation for averaging results.
+    """
+    logger.info("Running LLM initial query...")
+    logger.info("Cleaning Data...")
+    # Include headline for both first_para and full_text
+    source_articles["first_para"] = source_articles["headline"] + ' ' + source_articles["first_para"]
+    source_articles["full_text"] = source_articles["headline"] + ' ' + source_articles["full_text"]
+
+    # Initial Query
+    urls = source_articles["url"]
+    query_dict = {
+        "headline_llm": {url: [] for url in urls},
+        "first_para_llm": {url: [] for url in urls},
+        "full_text_llm": {url: [] for url in urls}
+    }
+    # Mapping mode to column name to avoid repetition
+    mode_column_map = {
+        "headline_llm": "headline",
+        "first_para_llm": "first_para",
+        "full_text_llm": "full_text"
+    }
+
+    for mode, col in mode_column_map.items():
+        for idx, line in enumerate(source_articles[col]):
+            url = source_articles.iloc[idx]["url"]
+            if line:
+                full_prompt = prompt.replace("<DATA>", line)
+                logger.info(f"Running prompt: {full_prompt}")
+                logger.info(f"Instructions: {instructions}")
+                query = run_prompt(prompt=full_prompt, instructions=instructions)[1]
+                logger.info(f"Generated query: {query}")
+            else:
+                query = None
+            query_dict[mode][url].append(nltk.word_tokenize(str(query).lower()))    # Query tokenized
+    return query_dict

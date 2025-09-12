@@ -22,12 +22,11 @@ def remove_stopwords(text):
         return ""
     text = text.lower()
     text = text.replace('\\n', ' ').replace('\n', ' ').replace('\r', ' ')
-    # Eliminar caracteres especiales y puntuación
+    # Remove special characters and punctuation
     text = re.sub(r'\W', ' ', text)
-    # Tokenizar
     words = nltk.word_tokenize(text)
     
-    # Filtrar puntuación y stopwords
+    # Remove stop words and punctuation
     words = [word for word in words if word not in string.punctuation and word not in stop_words]
 
     return " ".join(words)
