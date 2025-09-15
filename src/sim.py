@@ -93,7 +93,7 @@ def initial_query_baseline_selection(source_articles, REPEAT_GEN=1):
                 selection_dict[mode][url].append(selection_list)
     return selection_dict
 
-def calculate_metrics_queries(selection_dict, first_search_results, file_name="./data_out/baseline_results.json"):
+def calculate_metrics_queries(selection_dict, first_search_results):
     """
     Calculate BLEU and BERTScore for the selection_dict against the first_search_results.
 
@@ -163,10 +163,6 @@ def calculate_metrics_queries(selection_dict, first_search_results, file_name=".
     logger.info("BERTScore F1:")
     for mode, score in bert_scores.items():
         logger.info(f" - {mode}: {score:.4f}")
-
-    # Dump dict results to file
-    with open(file_name, "w") as f:
-        json.dump({"BLEU": bleu_scores, "BERTScore": bert_scores}, f, indent=4)
     return bleu_scores, bert_scores
 
 def initial_query_llm(source_articles, prompt, instructions=None):
@@ -208,3 +204,44 @@ def initial_query_llm(source_articles, prompt, instructions=None):
                 query = None
             query_dict[mode][url].append(nltk.word_tokenize(str(query).lower()))    # Query tokenized
     return query_dict
+
+def run_simulation(baseline_repetitions=0, initial_query_prompt=None, initial_query_instructions=None, 
+                   reformulation_query=None, reformulation_instructions=None, output_file="./data_out/results.json"):
+    # Results dict to be saved to disk
+    results = {
+        "config": {
+            "baseline_repetitions": baseline_repetitions,
+            "initial_query_prompt": initial_query_prompt,
+            "initial_query_instructions": initial_query_instructions,
+            "reformulation_query": reformulation_query,
+            "reformulation_instructions": reformulation_instructions
+        },
+        "baseline": {},
+        "llm": {}
+    }
+    logger.info("Loading Data...")
+    source_articles, search_results, page_visit, first_search_results = load_dataset()
+    logger.info(source_articles.head())
+    # Run selection strategies for initial query
+    if baseline_repetitions:
+        selection_dict = initial_query_baseline_selection(source_articles, baseline_repetitions)
+        results["baseline"]["selection_dict"] = selection_dict
+        logger.info(selection_dict)
+        bleu_scores, bert_scores = calculate_metrics_queries(selection_dict, first_search_results)
+        results["baseline"]["metrics"] = {
+            "BLEU": bleu_scores,
+            "BERTScore": bert_scores
+        }
+    # Run model-based strategies for initial query
+    if initial_query_prompt is not None:
+        query_dict = initial_query_llm(source_articles, prompt=initial_query_prompt, instructions=initial_query_instructions)
+        results["llm"]["query_dict"] = query_dict
+        bleu_scores, bert_scores = calculate_metrics_queries(query_dict, first_search_results)
+        results["llm"]["metrics"] = {
+            "BLEU": bleu_scores,
+            "BERTScore": bert_scores
+        }
+    
+    # Save all results to a single JSON file
+    with open(output_file, "w") as f:
+        json.dump(results, f, indent=4, ensure_ascii=False)

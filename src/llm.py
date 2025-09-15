@@ -28,10 +28,6 @@ def run_prompt(prompt: str, instructions: str = None, max_new_tokens: int = 1024
     if instructions is None or instructions == "":
         convo = Conversation.from_messages([
             Message.from_role_and_content(Role.SYSTEM, SystemContent.new()),
-            Message.from_role_and_content(
-                Role.DEVELOPER,
-                DeveloperContent.new().with_instructions(instructions)
-            ),
             Message.from_role_and_content(Role.USER, prompt)
         ])
     else:
