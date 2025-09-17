@@ -19,7 +19,7 @@ model_name = "openai/gpt-oss-20b"
 tokenizer = AutoTokenizer.from_pretrained(model_name)
 model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype="auto", device_map="auto")
 
-def run_prompt(prompt: str, instructions: str = None, max_new_tokens: int = 1024) -> str:
+def run_prompt(prompt: str, instructions: str = None, max_new_tokens: int = 1024, temperature=0.7) -> str:
     """
     Get model response for a given prompt and instructions. Response will be in the form:
     <|channel|>analysis<|message|>ANALYSIS_TEXT<|end|><|start|>assistant<|channel|>final<|message|>TEXT<|return|>
@@ -53,7 +53,7 @@ def run_prompt(prompt: str, instructions: str = None, max_new_tokens: int = 1024
         input_ids=input_ids,
         max_new_tokens=max_new_tokens,
         eos_token_id=stop_token_ids,
-        temperature=0.7,
+        temperature=temperature,
         do_sample=False,
     )
     # Decode output

@@ -6,6 +6,8 @@ import string
 import re
 import nltk
 from nltk.corpus import stopwords
+from nltk.translate.bleu_score import corpus_bleu, SmoothingFunction
+from bert_score import score as bert_score
 
 logger = logging.getLogger(__name__)
 # Stop words & punctuation
@@ -60,3 +62,52 @@ def query_length_mean():
     mean_word_count = df["word_count"].mean()
 
     print("Word count mean in 'query' (dropping duplicates):", mean_word_count)
+
+def calculate_metrics(selection_dict, ref_dict):
+    # Calcula BLEU
+    bleu_scores = {}
+    smoothie = SmoothingFunction().method1
+    for mode in selection_dict:
+        hypotheses = []
+        references = []
+        for url, selections in selection_dict[mode].items():
+            if url in ref_dict:
+                refs = ref_dict[url]
+                for sel in selections:  # Compare each generated selection with all references for that URL
+                    if sel:
+                        hypotheses.append(sel)
+                        references.append(refs) 
+        if hypotheses and references:
+            bleu = corpus_bleu(references, hypotheses, weights=(1,0,0,0), smoothing_function=smoothie)
+            bleu_scores[mode] = bleu
+        else:
+            bleu_scores[mode] = 0.0
+
+    logger.info("BLEU scores:")
+    for mode, score in bleu_scores.items():
+        logger.info(f" - {mode}: {score:.4f}")
+
+    # Calcula BERTScore
+    bert_scores = {}
+    for mode in selection_dict:
+        preds = []
+        refs = []
+        for url, selections in selection_dict[mode].items():
+            if url in ref_dict:
+                references = [" ".join(ref) for ref in ref_dict[url]]
+                for sel in selections:
+                    if sel:
+                        pred = " ".join(sel)
+                        for ref in references:  # Compare each generated selection with all references for that URL
+                            preds.append(pred)
+                            refs.append(ref)
+        if preds and refs:
+            P, R, F1 = bert_score(preds, refs, lang="en", verbose=False)
+            bert_scores[mode] = float(F1.mean())
+        else:
+            bert_scores[mode] = 0.0
+    
+    logger.info("BERTScore F1:")
+    for mode, score in bert_scores.items():
+        logger.info(f" - {mode}: {score:.4f}")
+    return bleu_scores, bert_scores
