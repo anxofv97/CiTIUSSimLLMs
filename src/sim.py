@@ -7,20 +7,23 @@ import json
 import random
 import nltk
 
-from .aux import remove_stopwords, remove_duplicates, next_poisson, calculate_metrics
-from .llm import run_prompt
+
+from .aux import remove_stopwords, remove_duplicates, next_poisson, calculate_metrics, add_means
+from .llm import LazyLLM
 
 logger = logging.getLogger(__name__)
 
 
-def load_dataset(DATA_DIR="./user_study_data/", condition_filtering="no_boost"):
+def load_dataset(DATA_DIR="./user_study_data/"):
     """Loads all CSVs and merges them into a single DataFrame.
     
+    Args:
+        DATA_DIR (str): Directory where the CSVs are.
     """
     # Load CSVs
     users = pd.read_csv(DATA_DIR+"User.csv")
     source_articles = pd.read_csv(DATA_DIR+"source-articles.csv")
-    source_articles.to_csv("./data_out/source_articles.csv", index=False)
+    
     search_results = pd.read_csv(DATA_DIR+"SearchResults.csv")
     page_visit = pd.read_csv(DATA_DIR+"PageVisit.csv")
 
@@ -36,10 +39,51 @@ def load_dataset(DATA_DIR="./user_study_data/", condition_filtering="no_boost"):
 
     # Create bool visited or not
     search_results["visited"] = search_results["visited_at"].notna()
-    search_results.to_csv("./data_out/search_results.csv", index=False)
-
+    
     return source_articles, search_results
 
+def process_data(data, condition_filtering="no_boost"):
+    """
+    Processes search results to return first and second search results by user.
+        
+    Args:
+        first_search_results (pd.DataFrame): First search results for each user
+        second_search_results (pd.DataFrame): Second search results for each user
+        first_search_results_first (pd.DataFrame): Only one row per search (unique queries). Used to calculate metrics for initial queries.
+    """
+    logger.info(f"Processing data using condition \"{condition_filtering}\"...")
+    search_results = data.copy() # Make sure original DF is not modified
+    # Filter by condition
+    if condition_filtering is not None:
+        search_results = search_results[search_results["condition"] == condition_filtering]
+    # Ensure timestamp is parsed as datetime
+    search_results["created_at_search"] = pd.to_datetime(search_results["created_at_search"])
+
+    # Order by user, timestamp and result position
+    search_results = search_results.sort_values(['user_id', 'created_at_search', 'position'])
+    # Give incremental number per user search
+    search_results['search_number'] = (
+        search_results.groupby('user_id')['created_at_search'].rank(method='dense').astype(int) - 1
+    )
+
+    # Move wider columns to the end (easier CSV inspection)
+    cols_to_move_end = ['query', 'name', 'snippet', 'url', 'article']
+    other_cols = [col for col in search_results.columns if col not in cols_to_move_end]
+    search_results = search_results[other_cols + cols_to_move_end]
+    # Drop unused (or duplicated) columns
+    search_results = search_results.drop(columns=['_id_user', 'created_at_user', 'prolific_id', 'window_width'])
+    
+    # First searches
+    first_search_results = search_results[search_results['search_number'] == 0]
+
+    # Second searches
+    second_search_results = search_results[search_results['search_number'] == 1]
+    
+    # Get only one row of the first search results (list of initial queries)
+    first_search_results_first = search_results.copy()
+    first_search_results_first["created_at_search"] = pd.to_datetime(first_search_results_first["created_at_search"])
+    first_search_results_first = first_search_results_first.sort_values("created_at_search").drop_duplicates(subset="user_id", keep="first")
+    return first_search_results, second_search_results, first_search_results_first
 
 def initial_query_baseline_selection(source_articles, initial_query_baseline_repetitions=1):
     """
@@ -58,8 +102,6 @@ def initial_query_baseline_selection(source_articles, initial_query_baseline_rep
             source_articles[col] = source_articles[col].apply(remove_stopwords)
             # Create col without duplicates
             source_articles[col + "_nodup"] = source_articles[col].apply(remove_duplicates)
-    # Save cleaned data
-    source_articles.to_csv("./data_out/source-articles_clean.csv", index=False)
     # Initial Query
     urls = source_articles["url"]
     selection_dict = {
@@ -93,10 +135,11 @@ def initial_query_baseline_selection(source_articles, initial_query_baseline_rep
                 selection_dict[mode][url].append(selection_list)
     return selection_dict
 
-def initial_query_llm(source_articles, prompt, instructions=None):
+def initial_query_llm(model, source_articles, prompt, instructions=None):
     """
     Run query generation using LLM for initial query.
 
+    model (LazyLLM()): class encapsulating LLM model
     source_articles: DataFrame with source articles.
     prompt: Prompt template with <DATA> placeholder for article text.
     instructions: Optional instructions for the LLM.
@@ -132,7 +175,7 @@ def initial_query_llm(source_articles, prompt, instructions=None):
                 full_prompt = prompt.replace("<DATA>", line)
                 logger.info(f"Running prompt: {full_prompt}")
                 logger.info(f"Instructions: {instructions}")
-                query = run_prompt(prompt=full_prompt, instructions=instructions)[1]
+                query = model.run_prompt(prompt=full_prompt, instructions=instructions)[1]
                 logger.info(f"Generated query: {query}")
             else:
                 query = None
@@ -161,8 +204,8 @@ def calculate_metrics_initial_query(selection_dict, first_search_results):
                 ref_dict[url] = []
             ref_dict[url].append(tokens)
     
-    bleu_scores, bert_scores = calculate_metrics(selection_dict, ref_dict)
-    return bleu_scores, bert_scores
+    bleu_scores= calculate_metrics(selection_dict, ref_dict)
+    return bleu_scores
 
 def reformulation_baseline_selection(first_search_results, reformulation_baseline_repetitions=1):
     """
@@ -222,10 +265,11 @@ def reformulation_baseline_selection(first_search_results, reformulation_baselin
 
     return selection_dict
 
-def reformulation_llm(first_search_results, prompt, instructions=None):
+def reformulation_llm(model, first_search_results, prompt, instructions=None):
     """
     Run query generation using LLM for reformulation.
 
+    model (LazyLLM()): class encapsulating LLM model
     first_search_results: DataFrame with first search results.
     prompt: Prompt template with <DATA> placeholder for article text.
     instructions: Optional instructions for the LLM.
@@ -254,7 +298,7 @@ def reformulation_llm(first_search_results, prompt, instructions=None):
         url = group["article"].iloc[0]
         last_query = group["query"].iloc[0]
         for mode, col in mode_column_map.items():
-            # 1) juntar todos los textos de esa búsqueda
+            # Join all text from that search
             line = " ".join(group[col].dropna().astype(str).tolist())
             logger.info(line)
             if line:
@@ -264,7 +308,7 @@ def reformulation_llm(first_search_results, prompt, instructions=None):
                 full_prompt = prompt.replace("<LAST_QUERY>", last_query).replace("<DATA>", line)
                 logger.info(f"Running prompt: {full_prompt}")
                 logger.info(f"Instructions: {instructions}")
-                query = run_prompt(prompt=full_prompt, instructions=instructions)[1]
+                query = model.run_prompt(prompt=full_prompt, instructions=instructions)[1]
                 logger.info(f"Generated query: {query}")
             else:
                 query = None
@@ -293,107 +337,125 @@ def calculate_metrics_reformulation(selection_dict, remaining_search_results):
                 ref_dict[url] = []
             ref_dict[url].append(tokens)
     
-    bleu_scores, bert_scores = calculate_metrics(selection_dict, ref_dict)
-    return bleu_scores, bert_scores
+    bleu_scores = calculate_metrics(selection_dict, ref_dict)
+    return bleu_scores
 
 def run_simulation(initial_query_baseline_repetitions=0, initial_query_prompt=None, initial_query_instructions=None, 
                    reformulation_baseline_repetitions=0, reformulation_prompt=None, reformulation_instructions=None, 
-                   condition_filtering=None, output_file="./data_out/results.json"):
+                   condition_filtering="no_boost", output_file="./data_out/results.json", llm_model_name="gpt", save_queries=False):
+    """
+    'read_all', 'multiple_queries', 'own_words', 'read_1st', 'no_boost'
+
+    Runs a simulation of queries and reformulations using a language model.
+
+    This function configures and executes a set of simulations where initial queries
+    and reformulations are generated under different conditions. The results are
+    saved to a JSON output file.
+
+    Args:
+        initial_query_baseline_repetitions (int): Number of baseline repetitions
+            for the initial query. Unused if 0.
+        initial_query_prompt (str): Base prompt for the initial query. Unused if None.
+        initial_query_instructions (str): Additional instructions to guide 
+            the generation of the initial query. Defaults to None.
+        reformulation_baseline_repetitions (int): Number of baseline repetitions 
+            for the reformulation. Unused if 0.
+        reformulation_prompt (str): Base prompt for the reformulation.
+        reformulation_instructions (str): Additional instructions to guide 
+            the generation of the reformulation. Defaults to None.
+        condition_filtering (str or list[str]): Method for condition filtering. Defaults to "no_boost".
+            Will compute for each individual condition and return the mean if list provided.
+            Available conditions: 'read_all', 'multiple_queries', 'own_words', 'read_1st', 'no_boost'
+        output_file (str): Path to the file where the simulation results will 
+            be saved in JSON format. Defaults to "./data_out/results.json".
+        llm_model_name (str, optional): Name of the language model to use. Default 'gpt'.
+    """
     # Results dict to be saved to disk
     results = {
         "config": {
             "initial_query_baseline_repetitions": initial_query_baseline_repetitions,
+            "reformulation_baseline_repetitions": reformulation_baseline_repetitions,
             "condition_filtering": condition_filtering,
+            "llm_model_name": llm_model_name,
             "initial_query_prompt": initial_query_prompt,
             "initial_query_instructions": initial_query_instructions,
             "reformulation_query": reformulation_prompt,
             "reformulation_instructions": reformulation_instructions
         },
-        "initial_query": {"baseline": {}, "llm": {}},
-        "reformulation": {"baseline": {}, "llm": {}}
+        "results":{
+            "initial_query": {},
+            "reformulation": {}
+        }
     }
+    # If prompt is provided, initialize model
+    if initial_query_prompt is not None or reformulation_prompt is not None:
+        model = LazyLLM(llm_model_name)
+    else:
+        model = None
     logger.info("Loading Data...")
-    source_articles, search_results = load_dataset(condition_filtering=condition_filtering)
+    source_articles, search_results = load_dataset()
     logger.info(source_articles.head())
-
-    # Filter by condition
-    if condition_filtering is not None:
-        search_results = search_results[search_results["condition"] == condition_filtering]
-    search_results["created_at_search"] = pd.to_datetime(search_results["created_at_search"])
-    search_results.to_csv("./data_out/search_results_condition.csv", index=False)
+    source_articles.to_csv("./data_out/source_articles.csv", index=False)
+    search_results.to_csv("./data_out/search_results.csv", index=False)
     
-    # Get only first search results and only first entry
-    first_search_results_first = search_results.copy()
-    first_search_results_first["created_at_search"] = pd.to_datetime(first_search_results_first["created_at_search"])
-    first_search_results_first = first_search_results_first.sort_values("created_at_search").drop_duplicates(subset="user_id", keep="first")
-    first_search_results_first.to_csv("./data_out/first_search_results_first.csv", index=False)
-
-    # Obtain first search per user (using timestamp)
-    first_search_per_user = (
-        search_results.groupby("user_id")["created_at_search"]
-        .min()
-        .reset_index()
-        .rename(columns={"created_at_search": "first_created_at_search"})
-    )
-
-    # Unir con el dataset original para quedarnos con TODA la primera búsqueda
-    # Merge with original dataset to get ALL first search per user
-    first_search_results_all = search_results.merge(
-        first_search_per_user,
-        left_on=["user_id", "created_at_search"],
-        right_on=["user_id", "first_created_at_search"],
-        how="inner"
-    )
-    first_search_results_all.to_csv("./data_out/first_search_results_all.csv", index=False)
-
-    # Total - first
-    remaining_search_results = search_results[~search_results["_id_search"].isin(first_search_results_all["_id_search"])]
-    remaining_search_results.to_csv("./data_out/remaining_search_results.csv", index=False)
-
-    ########################
-    ##### INITIAL QUERY ####
-    ########################
-    # Run selection strategies for initial query
-    if initial_query_baseline_repetitions:
-        selection_dict = initial_query_baseline_selection(source_articles, initial_query_baseline_repetitions)
-        results["initial_query"]["baseline"]["queries"] = selection_dict
-        bleu_scores, bert_scores = calculate_metrics_initial_query(selection_dict, first_search_results_first)
-        results["initial_query"]["baseline"]["metrics"] = {
-            "BLEU": bleu_scores,
-            "BERTScore": bert_scores
-        }
-    # Run model-based strategies for initial query
-    if initial_query_prompt is not None:
-        query_dict = initial_query_llm(source_articles, prompt=initial_query_prompt, instructions=initial_query_instructions)
-        results["initial_query"]["llm"]["queries"] = query_dict
-        bleu_scores, bert_scores = calculate_metrics_initial_query(query_dict, first_search_results_first)
-        results["initial_query"]["llm"]["metrics"] = {
-            "BLEU": bleu_scores,
-            "BERTScore": bert_scores
-        }
-    ##############################
-    ##### QUERY REFORMULATION ####
-    ##############################
-    # Run baseline strategies for reformulation
-    if reformulation_baseline_repetitions:
-        selection_dict = reformulation_baseline_selection(first_search_results_all, reformulation_baseline_repetitions)
-        results["reformulation"]["baseline"]["queries"] = selection_dict
-        bleu_scores, bert_scores = calculate_metrics_reformulation(selection_dict, remaining_search_results)
-        results["reformulation"]["baseline"]["metrics"] = {
-            "BLEU": bleu_scores,
-            "BERTScore": bert_scores
-        }
-    # Run model-based strategies for reformulation
-    if reformulation_prompt is not None:
-        query_dict = reformulation_llm(first_search_results_all, prompt=reformulation_prompt, instructions=reformulation_instructions)
-        results["reformulation"]["llm"]["queries"] = query_dict
-        bleu_scores, bert_scores = calculate_metrics_reformulation(query_dict, remaining_search_results)
-        results["reformulation"]["llm"]["metrics"] = {
-            "BLEU": bleu_scores,
-            "BERTScore": bert_scores
-        }
+    # If str, to list
+    if isinstance(condition_filtering, str):
+        condition_list = [condition_filtering]
+    else:
+        condition_list = condition_filtering
     
-    # Save all results to a single JSON file
+    for condition in condition_list:    # Run pipeline for each condition requested
+        results["results"]["initial_query"][condition] = {"baseline":{}, "llm":{}}
+        results["results"]["reformulation"][condition] = {"baseline":{}, "llm":{}}
+        first_search_results, second_search_results, first_search_results_first = process_data(search_results, condition)
+        first_search_results.to_csv("./data_out/first_search_results_"+condition+".csv", index=False)
+        ########################
+        ##### INITIAL QUERY ####
+        ########################
+        # Run selection strategies for initial query
+        if initial_query_baseline_repetitions:
+            selection_dict = initial_query_baseline_selection(source_articles, initial_query_baseline_repetitions)
+            if save_queries:
+                results["results"]["initial_query"][condition]["baseline"]["queries"] = selection_dict
+            bleu_scores = calculate_metrics_initial_query(selection_dict, first_search_results_first)
+            results["results"]["initial_query"][condition]["baseline"]["metrics"] = {
+                "BLEU": bleu_scores
+            }
+        # Run model-based strategies for initial query
+        if initial_query_prompt is not None:
+            query_dict = initial_query_llm(model, source_articles, prompt=initial_query_prompt, instructions=initial_query_instructions)
+            if save_queries:
+                results["results"]["initial_query"][condition]["llm"]["queries"] = query_dict
+            bleu_scores = calculate_metrics_initial_query(query_dict, first_search_results_first)
+            results["results"]["initial_query"][condition]["llm"]["metrics"] = {
+                "BLEU": bleu_scores
+            }
+        ##############################
+        ##### QUERY REFORMULATION ####
+        ##############################
+        # Run baseline strategies for reformulation
+        if reformulation_baseline_repetitions:
+            selection_dict = reformulation_baseline_selection(first_search_results, reformulation_baseline_repetitions)
+            if save_queries:
+                results["results"]["reformulation"][condition]["baseline"]["queries"] = selection_dict
+            bleu_scores = calculate_metrics_reformulation(selection_dict, second_search_results)
+            results["results"]["reformulation"][condition]["baseline"]["metrics"] = {
+                "BLEU": bleu_scores
+            }
+        # Run model-based strategies for reformulation
+        if reformulation_prompt is not None:
+            query_dict = reformulation_llm(model, first_search_results, prompt=reformulation_prompt, instructions=reformulation_instructions)
+            if save_queries:    
+                results["results"]["reformulation"][condition]["llm"]["queries"] = query_dict
+            bleu_scores = calculate_metrics_reformulation(query_dict, second_search_results)
+            results["results"]["reformulation"][condition]["llm"]["metrics"] = {
+                "BLEU": bleu_scores
+            }
+
+    # Compute mean of every mode
+    for part in ["initial_query", "reformulation"]:
+        add_means(results["results"][part])
+    
+    # Save all results to a single JSON file including the mean
     with open(output_file, "w") as f:
         json.dump(results, f, indent=4, ensure_ascii=False)
-    

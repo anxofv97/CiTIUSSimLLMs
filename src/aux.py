@@ -7,7 +7,7 @@ import re
 import nltk
 from nltk.corpus import stopwords
 from nltk.translate.bleu_score import corpus_bleu, SmoothingFunction
-from bert_score import score as bert_score
+from collections import defaultdict
 
 logger = logging.getLogger(__name__)
 # Stop words & punctuation
@@ -87,27 +87,25 @@ def calculate_metrics(selection_dict, ref_dict):
     for mode, score in bleu_scores.items():
         logger.info(f" - {mode}: {score:.4f}")
 
-    # Calcula BERTScore
-    bert_scores = {}
-    for mode in selection_dict:
-        preds = []
-        refs = []
-        for url, selections in selection_dict[mode].items():
-            if url in ref_dict:
-                references = [" ".join(ref) for ref in ref_dict[url]]
-                for sel in selections:
-                    if sel:
-                        pred = " ".join(sel)
-                        for ref in references:  # Compare each generated selection with all references for that URL
-                            preds.append(pred)
-                            refs.append(ref)
-        if preds and refs:
-            P, R, F1 = bert_score(preds, refs, lang="en", verbose=False)
-            bert_scores[mode] = float(F1.mean())
-        else:
-            bert_scores[mode] = 0.0
-    
-    logger.info("BERTScore F1:")
-    for mode, score in bert_scores.items():
-        logger.info(f" - {mode}: {score:.4f}")
-    return bleu_scores, bert_scores
+    return bleu_scores
+
+def add_means(section: dict):
+    modes = [k for k in section if k != "mean"]
+    mean_block = {}
+
+    for sub in ["baseline", "llm"]:
+        acc = defaultdict(lambda: defaultdict(list))
+        for mode in modes:
+            metrics = section[mode].get(sub, {}).get("metrics", {})
+            for metric, vals in metrics.items():
+                for k, v in vals.items():
+                    acc[metric][k].append(v)
+
+        # calcular medias si existen valores
+        mean_metrics = {
+            metric: {k: sum(vs)/len(vs) for k, vs in vals.items()}
+            for metric, vals in acc.items()
+        }
+        mean_block[sub] = {"metrics": mean_metrics} if mean_metrics else {}
+
+    section["mean"] = mean_block
