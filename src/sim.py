@@ -85,12 +85,13 @@ def process_data(data, condition_filtering="no_boost"):
     first_search_results_first = first_search_results_first.sort_values("created_at_search").drop_duplicates(subset="user_id", keep="first")
     return first_search_results, second_search_results, first_search_results_first
 
-def initial_query_baseline_selection(source_articles, initial_query_baseline_repetitions=1):
+def initial_query_baseline_selection(source_articles_orig, initial_query_baseline_repetitions=1):
     """
     Run a baseline simulation with random and popular query selection strategies for initial query.
 
     initial_query_baseline_repetitions: Number of times to repeat the random query generation for averaging results.
     """
+    source_articles = source_articles_orig.copy()
     logger.info("Running initial query baseline selection...")
     logger.info("Cleaning Data...")
     # Include headline for both first_para and full_text
@@ -139,7 +140,7 @@ def initial_query_baseline_selection(source_articles, initial_query_baseline_rep
                 selection_dict[mode][url].append(selection_list)
     return selection_dict
 
-def initial_query_llm(model, source_articles, prompt, instructions=None):
+def initial_query_llm(model, source_articles_orig, prompt, instructions=None):
     """
     Run query generation using LLM for initial query.
 
@@ -148,6 +149,7 @@ def initial_query_llm(model, source_articles, prompt, instructions=None):
     prompt: Prompt template with <DATA> placeholder for article text.
     instructions: Optional instructions for the LLM.
     """
+    source_articles = source_articles_orig.copy()
     logger.info("Running LLM initial query...")
     logger.info("Cleaning Data...")
     # Include headline for both first_para and full_text
@@ -206,13 +208,14 @@ def calculate_metrics_initial_query(selection_dict, first_search_results):
     bleu_scores= calculate_metrics(selection_dict, ref_dict)
     return bleu_scores
 
-def reformulation_baseline_selection(first_search_results, reformulation_baseline_repetitions=1):
+def reformulation_baseline_selection(first_search_results_orig, reformulation_baseline_repetitions=1):
     """
     Run a baseline simulation with random and popular query selection strategies for query reformulation.
 
     first_search_results: DataFrame with first search results.
     reformulation_baseline_repetitions: Number of times to repeat the random query generation for averaging results.
     """
+    first_search_results = first_search_results_orig.copy()
     logger.info("Running reformulation baseline selection...")
     logger.info("Cleaning Data...")
     # Also include name for snippet
@@ -265,7 +268,7 @@ def reformulation_baseline_selection(first_search_results, reformulation_baselin
 
     return selection_dict
 
-def reformulation_llm(model, source_articles, first_search_results, prompt, instructions=None):
+def reformulation_llm(model, source_articles_orig, first_search_results_orig, prompt, instructions=None):
     """
     Run query generation using LLM for reformulation.
 
@@ -274,6 +277,8 @@ def reformulation_llm(model, source_articles, first_search_results, prompt, inst
     prompt: Prompt template with <DATA> placeholder for article text.
     instructions: Optional instructions for the LLM.
     """
+    source_articles = source_articles_orig.copy()
+    first_search_results = first_search_results_orig.copy()
     logger.info("Running LLM reformulation query...")
     logger.info("Cleaning Data...")
     # Also include name for snippet
