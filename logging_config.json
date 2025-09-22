@@ -11,13 +11,13 @@
   "handlers": {
     "console": {
       "class": "logging.StreamHandler",
-      "level": "DEBUG",
+      "level": "INFO",
       "formatter": "standard",
       "stream": "ext://sys.stdout"
     },
     "file": {
       "class": "logging.FileHandler",
-      "level": "DEBUG",
+      "level": "INFO",
       "formatter": "standard",
       "filename": "./logs/logfile",
       "encoding": "utf8"

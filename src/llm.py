@@ -56,7 +56,6 @@ class LazyLLM:
         if self.model is None or self.tokenizer is None:
             self._initialize_model()
         
-        
         # Build conversation. Reasoning effort can be selected SystemContent.new().with_reasoning_effort(ReasoningEffort.HIGH)
         if instructions is None or instructions == "":
             convo = Conversation.from_messages([
@@ -72,7 +71,6 @@ class LazyLLM:
                 ),
                 Message.from_role_and_content(Role.USER, prompt)
             ])
-
 
         # Render conversation
         prefill_ids = self.encoding.render_conversation_for_completion(convo, Role.ASSISTANT)

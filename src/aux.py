@@ -11,8 +11,8 @@ from collections import defaultdict
 
 logger = logging.getLogger(__name__)
 # Stop words & punctuation
-#nltk.download('stopwords')
-#nltk.download('punkt')
+nltk.download('stopwords', quiet=True)
+nltk.download('punkt', quiet=True)
 stop_words = set(stopwords.words('english'))
 
 def next_poisson(lam=7.75):
@@ -109,3 +109,51 @@ def add_means(section: dict):
         mean_block[sub] = {"metrics": mean_metrics} if mean_metrics else {}
 
     section["mean"] = mean_block
+    return section
+
+def save_results_csv(results, output_file):
+    conditions = ["no_boost", "read_1st", "read_all", "own_words", "multiple_queries", "mean"]
+
+    def build_table(results_part, section):
+        """
+        results_part = results["results"]["initial_query"] o ["reformulation"]
+        section = "baseline" o "llm"
+        """
+        rows = {}
+        for cond in conditions:
+            if cond not in results_part:
+                continue
+            metrics = results_part[cond].get(section, {}).get("metrics", {}).get("BLEU", {})
+            for metric_name, value in metrics.items():
+                if metric_name not in rows:
+                    rows[metric_name] = {}
+                rows[metric_name][cond] = value
+        # Convertir a DataFrame ordenando columnas
+        df = pd.DataFrame(rows).T  # filas = métricas, columnas = condiciones
+        df = df[conditions]  # asegurar orden
+        return df
+    # Initial Query - Baseline
+    try:
+        iq_baseline = build_table(results["results"]["initial_query"], "baseline")
+        iq_baseline.to_csv(output_file.replace(".json", "_initial_query_baseline.csv"), index_label="Modo/condition")
+    except Exception:
+        logger.warning("Couldn't save Initial Query Baseline data to CSV")
+    # Initial Query - LLM
+    try:
+        iq_llm = build_table(results["results"]["initial_query"], "llm")
+        iq_llm.to_csv(output_file.replace(".json", "_initial_query_llm.csv"), index_label="Modo/condition")
+    except Exception:
+        logger.warning("Couldn't save Initial Query LLM data to CSV")
+    # Reformulation - Baseline
+    try:
+        ref_baseline = build_table(results["results"]["reformulation"], "baseline")
+        ref_baseline.to_csv(output_file.replace(".json", "_reformulation_baseline.csv"), index_label="Modo/condition")
+    except Exception:
+        logger.warning("Couldn't save Reformulation Baseline data to CSV")
+    # Reformulation - LLM
+    try:
+        ref_llm = build_table(results["results"]["reformulation"], "llm")
+        ref_llm.to_csv(output_file.replace(".json", "_reformulation_llm.csv"), index_label="Modo/condition")
+    except Exception:
+        logger.warning("Couldn't save Reformulation LLM data to CSV")
+    logger.info("Results saved to CSVs")

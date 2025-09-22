@@ -8,7 +8,7 @@ import random
 import nltk
 
 
-from .aux import remove_stopwords, remove_duplicates, next_poisson, calculate_metrics, add_means
+from .aux import remove_stopwords, remove_duplicates, next_poisson, calculate_metrics, add_means, save_results_csv
 from .llm import LazyLLM
 
 logger = logging.getLogger(__name__)
@@ -75,10 +75,10 @@ def process_data(data, condition_filtering="no_boost"):
     
     # First searches
     first_search_results = search_results[search_results['search_number'] == 0]
-
+    
     # Second searches
     second_search_results = search_results[search_results['search_number'] == 1]
-    
+
     # Get only one row of the first search results (list of initial queries)
     first_search_results_first = search_results.copy()
     first_search_results_first["created_at_search"] = pd.to_datetime(first_search_results_first["created_at_search"])
@@ -125,7 +125,11 @@ def initial_query_baseline_selection(source_articles, initial_query_baseline_rep
     # Make selection for 6 modes using the mapping
     for _ in range(initial_query_baseline_repetitions):
         for mode, col in mode_column_map.items():
+            logger.info(f"Running initial query baseline for mode \"{mode}\"")
             for idx, line in enumerate(source_articles[col]):
+                # Remove special characters and extra spaces
+                line = re.sub(r'\W', ' ', line)
+                line = re.sub(r'\s+', ' ', line)
                 words = line.split()
                 url = source_articles.iloc[idx]["url"]
                 if words:
@@ -147,8 +151,8 @@ def initial_query_llm(model, source_articles, prompt, instructions=None):
     logger.info("Running LLM initial query...")
     logger.info("Cleaning Data...")
     # Include headline for both first_para and full_text
-    source_articles["first_para"] = source_articles["headline"] + ' ' + source_articles["first_para"]
-    source_articles["full_text"] = source_articles["headline"] + ' ' + source_articles["full_text"]
+    source_articles["first_para"] = source_articles["headline"] + '\n' + source_articles["first_para"]
+    source_articles["full_text"] = source_articles["headline"] + '\n' + source_articles["full_text"]
 
     # Initial Query
     urls = source_articles["url"]
@@ -165,14 +169,12 @@ def initial_query_llm(model, source_articles, prompt, instructions=None):
     }
 
     for mode, col in mode_column_map.items():
+        logger.info(f"Running initial query LLM for mode \"{mode}\"")
         for idx, line in enumerate(source_articles[col]):
             url = source_articles.iloc[idx]["url"]
             if line:
-                # Remove extra spaces and special characters
-                line = re.sub(r'\W', ' ', line)
-                line = re.sub(r'\s+', ' ', line)
                 # Replace placeholder in prompt
-                full_prompt = prompt.replace("<DATA>", line)
+                full_prompt = prompt.replace("<WEB_DATA>", line)
                 logger.info(f"Running prompt: {full_prompt}")
                 logger.info(f"Instructions: {instructions}")
                 query = model.run_prompt(prompt=full_prompt, instructions=instructions)[1]
@@ -195,9 +197,6 @@ def calculate_metrics_initial_query(selection_dict, first_search_results):
     for _, row in first_search_results.iterrows():
         url = row["article"]
         query = row["query"]
-        # Remove special characters and extra spaces from reference queries
-        query = re.sub(r'\W', ' ', query)
-        query = re.sub(r'\s+', ' ', query)
         if pd.notna(query):
             tokens = nltk.word_tokenize(str(query).lower())
             if url not in ref_dict:
@@ -241,7 +240,8 @@ def reformulation_baseline_selection(first_search_results, reformulation_baselin
     for (user_id, search_time), group in grouped:
         url = group["article"].iloc[0]
         for mode, col in mode_column_map.items():
-            # 1) juntar todos los textos de esa búsqueda
+            logger.info(f"Running reformulation baseline for mode \"{mode}\"")
+            # Join all text from that search
             corpus = " ".join(group[col].dropna().tolist())
 
             corpus_clean = remove_stopwords(corpus)
@@ -265,7 +265,7 @@ def reformulation_baseline_selection(first_search_results, reformulation_baselin
 
     return selection_dict
 
-def reformulation_llm(model, first_search_results, prompt, instructions=None):
+def reformulation_llm(model, source_articles, first_search_results, prompt, instructions=None):
     """
     Run query generation using LLM for reformulation.
 
@@ -277,18 +277,25 @@ def reformulation_llm(model, first_search_results, prompt, instructions=None):
     logger.info("Running LLM reformulation query...")
     logger.info("Cleaning Data...")
     # Also include name for snippet
-    first_search_results["snippet"] = first_search_results["name"] + ' ' + first_search_results["snippet"]
+    first_search_results["snippet"] = first_search_results["name"] + '\n' + first_search_results["snippet"]
+    # Include headline for both first_para and full_text
+    source_articles["full_text"] = source_articles["headline"] + '\n' + source_articles["full_text"]
 
     # Initial Query
     urls = first_search_results["article"]
     query_dict = {
         "name_llm": {url: [] for url in urls},
-        "snippet_llm": {url: [] for url in urls}
+        "snippet_llm": {url: [] for url in urls},
+        "name_llm_3": {url: [] for url in urls},
+        "snippet_llm_3": {url: [] for url in urls},
     }
-    # Mapping mode to column name to avoid repetition
+
+    # Mapping de modo → (columna, n_resultados)
     mode_column_map = {
-        "name_llm": "name",
-        "snippet_llm": "snippet"
+        "name_llm": ("name", None), # All results
+        "snippet_llm": ("snippet", None),
+        "name_llm_3": ("name", 3), # Just first 3 results
+        "snippet_llm_3": ("snippet", 3),
     }
 
     # Group by user and search (10 results)
@@ -297,15 +304,17 @@ def reformulation_llm(model, first_search_results, prompt, instructions=None):
     for (user_id, search_time), group in grouped:
         url = group["article"].iloc[0]
         last_query = group["query"].iloc[0]
-        for mode, col in mode_column_map.items():
-            # Join all text from that search
-            line = " ".join(group[col].dropna().astype(str).tolist())
-            logger.info(line)
+        article_text = source_articles.loc[source_articles["url"] == url, "full_text"].iloc[0]  # Extract article text for url in group
+        for mode, (col, n) in mode_column_map.items():
+            logger.info(f"Running reformulation LLM for mode \"{mode}\"")
+            subset = group[col].dropna().astype(str)
+            if n:   # All results or N results
+                subset = subset.head(n)
+            entries = subset.tolist()
+            line = "\n".join([f"[{i+1}] {txt}" for i, txt in enumerate(entries)]) # [1] 1st result\n [2] 2nd result\n...
             if line:
                 # Remove extra spaces and special characters
-                line = re.sub(r'\W', ' ', line)
-                line = re.sub(r'\s+', ' ', line)
-                full_prompt = prompt.replace("<LAST_QUERY>", last_query).replace("<DATA>", line)
+                full_prompt = prompt.replace("<WEB_DATA>", article_text).replace("<LAST_QUERY>", last_query).replace("<SERP_DATA>", line)
                 logger.info(f"Running prompt: {full_prompt}")
                 logger.info(f"Instructions: {instructions}")
                 query = model.run_prompt(prompt=full_prompt, instructions=instructions)[1]
@@ -328,9 +337,6 @@ def calculate_metrics_reformulation(selection_dict, remaining_search_results):
     for _, row in remaining_search_results.iterrows():
         url = row["article"]
         query = row["query"]
-        # Remove special characters and extra spaces from reference queries
-        query = re.sub(r'\W', ' ', query)
-        query = re.sub(r'\s+', ' ', query)
         if pd.notna(query):
             tokens = nltk.word_tokenize(str(query).lower())
             if url not in ref_dict:
@@ -405,57 +411,78 @@ def run_simulation(initial_query_baseline_repetitions=0, initial_query_prompt=No
         condition_list = condition_filtering
     
     for condition in condition_list:    # Run pipeline for each condition requested
+        # Preform results dictionary
         results["results"]["initial_query"][condition] = {"baseline":{}, "llm":{}}
         results["results"]["reformulation"][condition] = {"baseline":{}, "llm":{}}
+
         first_search_results, second_search_results, first_search_results_first = process_data(search_results, condition)
         first_search_results.to_csv("./data_out/first_search_results_"+condition+".csv", index=False)
         ########################
         ##### INITIAL QUERY ####
         ########################
         # Run selection strategies for initial query
-        if initial_query_baseline_repetitions:
-            selection_dict = initial_query_baseline_selection(source_articles, initial_query_baseline_repetitions)
-            if save_queries:
-                results["results"]["initial_query"][condition]["baseline"]["queries"] = selection_dict
-            bleu_scores = calculate_metrics_initial_query(selection_dict, first_search_results_first)
-            results["results"]["initial_query"][condition]["baseline"]["metrics"] = {
-                "BLEU": bleu_scores
-            }
+        try:
+            if initial_query_baseline_repetitions:
+                selection_dict = initial_query_baseline_selection(source_articles, initial_query_baseline_repetitions)
+                if save_queries:
+                    results["results"]["initial_query"][condition]["baseline"]["queries"] = selection_dict
+                bleu_scores = calculate_metrics_initial_query(selection_dict, first_search_results_first)
+                results["results"]["initial_query"][condition]["baseline"]["metrics"] = {
+                    "BLEU": bleu_scores
+                }
+        except Exception:
+            logger.exception("Initial Query Baseline run failed")
         # Run model-based strategies for initial query
-        if initial_query_prompt is not None:
-            query_dict = initial_query_llm(model, source_articles, prompt=initial_query_prompt, instructions=initial_query_instructions)
-            if save_queries:
-                results["results"]["initial_query"][condition]["llm"]["queries"] = query_dict
-            bleu_scores = calculate_metrics_initial_query(query_dict, first_search_results_first)
-            results["results"]["initial_query"][condition]["llm"]["metrics"] = {
-                "BLEU": bleu_scores
-            }
+        try:
+            if initial_query_prompt is not None:
+                query_dict = initial_query_llm(model, source_articles, prompt=initial_query_prompt, instructions=initial_query_instructions)
+                if save_queries:
+                    results["results"]["initial_query"][condition]["llm"]["queries"] = query_dict
+                bleu_scores = calculate_metrics_initial_query(query_dict, first_search_results_first)
+                results["results"]["initial_query"][condition]["llm"]["metrics"] = {
+                    "BLEU": bleu_scores
+                }
+        except Exception:
+            logger.exception("Initial Query LLM run failed")
         ##############################
         ##### QUERY REFORMULATION ####
         ##############################
         # Run baseline strategies for reformulation
-        if reformulation_baseline_repetitions:
-            selection_dict = reformulation_baseline_selection(first_search_results, reformulation_baseline_repetitions)
-            if save_queries:
-                results["results"]["reformulation"][condition]["baseline"]["queries"] = selection_dict
-            bleu_scores = calculate_metrics_reformulation(selection_dict, second_search_results)
-            results["results"]["reformulation"][condition]["baseline"]["metrics"] = {
-                "BLEU": bleu_scores
-            }
+        try:
+            if reformulation_baseline_repetitions:
+                selection_dict = reformulation_baseline_selection(first_search_results, reformulation_baseline_repetitions)
+                if save_queries:
+                    results["results"]["reformulation"][condition]["baseline"]["queries"] = selection_dict
+                bleu_scores = calculate_metrics_reformulation(selection_dict, second_search_results)
+                results["results"]["reformulation"][condition]["baseline"]["metrics"] = {
+                    "BLEU": bleu_scores
+                }
+        except Exception:
+            logger.exception("Reformulation Baseline run failed")
         # Run model-based strategies for reformulation
-        if reformulation_prompt is not None:
-            query_dict = reformulation_llm(model, first_search_results, prompt=reformulation_prompt, instructions=reformulation_instructions)
-            if save_queries:    
-                results["results"]["reformulation"][condition]["llm"]["queries"] = query_dict
-            bleu_scores = calculate_metrics_reformulation(query_dict, second_search_results)
-            results["results"]["reformulation"][condition]["llm"]["metrics"] = {
-                "BLEU": bleu_scores
-            }
+        try:
+            if reformulation_prompt is not None:
+                query_dict = reformulation_llm(model, source_articles, first_search_results, prompt=reformulation_prompt, instructions=reformulation_instructions)
+                if save_queries:    
+                    results["results"]["reformulation"][condition]["llm"]["queries"] = query_dict
+                bleu_scores = calculate_metrics_reformulation(query_dict, second_search_results)
+                results["results"]["reformulation"][condition]["llm"]["metrics"] = {
+                    "BLEU": bleu_scores
+                }
+        except Exception:
+            logger.exception("Reformulation LLM run failed")
 
-    # Compute mean of every mode
-    for part in ["initial_query", "reformulation"]:
-        add_means(results["results"][part])
-    
-    # Save all results to a single JSON file including the mean
-    with open(output_file, "w") as f:
-        json.dump(results, f, indent=4, ensure_ascii=False)
+    try:
+        # Compute mean of every mode
+        for part in ["initial_query", "reformulation"]:
+            results["results"][part] = add_means(results["results"][part])
+    except Exception:
+        logger.exception("Mean computation failed")
+    try:
+        # Save all results to a single JSON file including the mean
+        with open(output_file, "w") as f:
+            json.dump(results, f, indent=4, ensure_ascii=False)
+    except Exception:
+        logger.exception("JSON saving failed")
+    # Create tables and save CSVs
+    save_results_csv(results, output_file)
