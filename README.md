@@ -12,7 +12,6 @@ Este proyecto tiene como objetivo realizar una simulación de los hábitos de b�
 ```bash
 git clone https://gitlab.citius.gal/anxo.fernandez/Sim-llms.git
 cd sim-llms
-mkdir logs data_out
 (OPTIONAL) python3 -m venv ENV_NAME
 (OPTIONAL) source ENV_NAME/bin/activate
 pip install -r requirements.txt

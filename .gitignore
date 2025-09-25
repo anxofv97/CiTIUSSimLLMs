@@ -18,6 +18,7 @@ logs/
 # Data outputs
 data_out/
 data_out_saved/
+data_aux/
 
 # Token or secret files
 token_hf
