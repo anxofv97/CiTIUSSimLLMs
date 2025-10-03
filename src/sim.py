@@ -6,15 +6,17 @@ import logging.config
 import json
 import random
 import nltk
-
+from datetime import datetime
 
 from .aux import remove_stopwords, remove_duplicates, next_poisson, calculate_metrics, add_means, save_results_csv
 from .llm import LazyLLM
 
 logger = logging.getLogger(__name__)
 
+def get_timestamp():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")
 
-def _load_dataset(DATA_DIR="./user_study_data/"):
+def load_dataset(DATA_DIR="./user_study_data/"):
     """Loads all CSVs and merges them into a single DataFrame.
     
     Args:
@@ -42,7 +44,7 @@ def _load_dataset(DATA_DIR="./user_study_data/"):
     
     return source_articles, search_results
 
-def _process_data(data, condition_filtering="no_boost"):
+def _process_search_data(data, condition_filtering="no_boost"):
     """
     Processes search results to return first and second search results by user.
         
@@ -84,6 +86,10 @@ def _process_data(data, condition_filtering="no_boost"):
     first_search_results_first["created_at_search"] = pd.to_datetime(first_search_results_first["created_at_search"])
     first_search_results_first = first_search_results_first.sort_values("created_at_search").drop_duplicates(subset="user_id", keep="first")
     return first_search_results, second_search_results, first_search_results_first
+
+###########################
+###### Initial Query ######
+###########################
 
 def _initial_query_baseline_selection(source_articles_orig, initial_query_baseline_repetitions=1):
     """
@@ -205,6 +211,10 @@ def _calculate_metrics_initial_query(selection_dict, first_search_results):
     bleu_scores= calculate_metrics(selection_dict, ref_dict)
     return bleu_scores
 
+###########################
+###### Reformulation ######
+###########################
+
 def _reformulation_baseline_selection(first_search_results_orig, reformulation_baseline_repetitions=1):
     """
     Run a baseline simulation with random and popular query selection strategies for query reformulation.
@@ -319,7 +329,7 @@ def _reformulation_llm(model, source_articles_orig, first_search_results_orig, p
         
         for mode, (col, n, article_mode) in mode_column_map.items():
             logger.info(f"Running reformulation LLM for mode \"{mode}\"")
-            logger.info(f"Using col \"{col}\" n \"{n}\"article mode \"{article_mode}\"")
+            logger.info(f"Using col \"{col}\" n \"{n}\" article mode \"{article_mode}\"")
             article_text = source_articles.loc[source_articles["url"] == url, article_mode].iloc[0]  # Extract article text for url in group
             subset = group[col].dropna().astype(str)
             if n:   # All results or N results
@@ -340,7 +350,7 @@ def _reformulation_llm(model, source_articles_orig, first_search_results_orig, p
 
 def _calculate_metrics_reformulation(selection_dict, remaining_search_results):
     """
-    Calculate BLEU and BERTScore for the selection_dict against the remaining_search_results (all search minus first searches).
+    Calculate BLEU for the selection_dict against the remaining_search_results (all search minus first searches).
 
     selection_dict: dict with structure {mode: {url: [[token1, token2], [token1, token2, token3], ...]}}.
     remaining_search_results: DataFrame with columns 'article' (url) and 'query' (reference query)
@@ -360,218 +370,181 @@ def _calculate_metrics_reformulation(selection_dict, remaining_search_results):
     bleu_scores = calculate_metrics(selection_dict, ref_dict)
     return bleu_scores
 
-##### PUBLIC FUNCTIONS #####
-def run_llm(initial_query_prompt=None, initial_query_instructions=None, 
-                   reformulation_prompt=None, reformulation_instructions=None, 
-                   condition_filtering="no_boost", output_file="./data_out/llm.json", llm_model_name="gpt", save_queries=False):
+############################
+##### Click prediction #####
+############################
+
+def _click_baseline(search_results):
+    pass
+
+def _click_llm():
+    pass
+
+def _calculate_metrics_click(selection_dict, remaining_search_results):
+    pass
+
+############################
+######### Stopping #########
+############################
+
+
+class SimLLM:
     """
-    Execute LLM for initial query and reformulation.
+    Clase que representa el pipeline de la simulación con LLM. Se utilizará para cargar los datos
+    una única vez y ejecutar los diferentes métodos de simulación (baseline, LLM, clicks, etc.) según se requiera.
 
-    This function configures and executes a set of simulations where initial queries
-    and reformulations are generated under different conditions. The results are
-    saved to a JSON output file.
-
-    Args:
-        initial_query_prompt (str): Base prompt for the initial query. Unused if None.
-        initial_query_instructions (str): Additional instructions to guide 
-            the generation of the initial query. Defaults to None.
-        reformulation_prompt (str): Base prompt for the reformulation.
-        reformulation_instructions (str): Additional instructions to guide 
-            the generation of the reformulation. Defaults to None.
-        condition_filtering (str or list[str]): Method for condition filtering. Defaults to "no_boost".
-            Will compute for each individual condition and return the mean if list provided.
-            Available conditions: 'read_all', 'multiple_queries', 'own_words', 'read_1st', 'no_boost'
-        output_file (str): Path to the file where the simulation results will 
-            be saved in JSON format. Defaults to "./data_out/results.json".
-        llm_model_name (str, optional): Name of the language model to use. Default 'gpt'.
-        save_queries (bool): Whether to save the generated queries to a dedicated CSV. Defaults to False.
+    Atributos:
+        source_articles (pd.DataFrame): DataFrame con los artículos fuente.
+        search_results (pd.DataFrame): DataFrame con los resultados de búsqueda de los usuarios.
+        model (LazyLLM): Instancia del modelo de lenguaje.
+        condition_list (list of str): Lista de condiciones a procesar.
+        search_results_processed (dict): Diccionario con los resultados de búsqueda procesados por condición.
+        run_dict (dict): Diccionario para almacenar la configuración y resultados de las funciones ejecutadas.
     """
-    # Results dict to be saved to disk
-    results = {
-        "config": {
-            "condition_filtering": condition_filtering,
-            "llm_model_name": llm_model_name,
-            "initial_query_prompt": initial_query_prompt,
-            "initial_query_instructions": initial_query_instructions,
-            "reformulation_query": reformulation_prompt,
-            "reformulation_instructions": reformulation_instructions
-        },
-        "results":{
-            "initial_query": {},
-            "reformulation": {}
-        }
-    }
-    # If prompt is provided, initialize model
-    if initial_query_prompt is not None or reformulation_prompt is not None:
-        model = LazyLLM(llm_model_name)
-    else:
-        model = None
-    logger.info("Loading Data...")
-    source_articles, search_results = _load_dataset()
-    logger.info(source_articles.head())
-    try:
-        source_articles.to_csv("./data_aux/source_articles.csv", index=False)
-        search_results.to_csv("./data_aux/search_results.csv", index=False)
-    except:
-        logger.exception("CSV saving failed")
-    
-    # If str, to list
-    if isinstance(condition_filtering, str):
-        condition_list = [condition_filtering]
-    else:
-        condition_list = condition_filtering
-    
-    for i, condition in enumerate(condition_list):    # Run pipeline for each condition requested
-        logger.info(f"[{i+1}/{len(condition_list)}] Running condition: {condition}")
-        # Preform results dictionary
-        results["results"]["initial_query"][condition] = {"baseline":{}, "llm":{}}
-        results["results"]["reformulation"][condition] = {"baseline":{}, "llm":{}}
 
-        first_search_results, second_search_results, first_search_results_first = _process_data(search_results, condition)
+    def __init__(self, llm_model_name="qwen3", condition_list=['read_all', 'multiple_queries', 'own_words', 'read_1st', 'no_boost'], save_queries=False):
+        """
+        Inicializa la clase SimLLM cargando los datos y configurando los atributos necesarios.
+
+        Args:
+            llm_model_name (str): Nombre del modelo de lenguaje a utilizar. Por defecto 'gpt'. Modelos disponibles: gpt, qwen3
+            condition_list (list of str): Lista de condiciones a procesar. Por defecto todas las disponibles.
+            save_queries (bool): Si es True, guarda las queries generadas en los resultados. Por defecto False.
+        """
+        logger.info("Loading data...")
+        self.source_articles, self.search_results = load_dataset()
         try:
-            first_search_results.to_csv("./data_aux/first_search_results_"+condition+".csv", index=False)
-        except:
+            self.source_articles.to_csv("./data_aux/source_articles.csv", index=False)
+            self.search_results.to_csv("./data_aux/search_results.csv", index=False)
+        except Exception:
             logger.exception("CSV saving failed")
-        ###### INITIAL QUERY ######
-        # Run model-based strategies for initial query
+        logger.info(f"Initializing LLM model: {llm_model_name}...")
+        self.model = LazyLLM(llm_model_name)
+        self.condition_list = condition_list
+        self.search_results_processed = {}
+        for condition in self.condition_list:
+            logger.info(f"Processing data for condition \"{condition}\"...")
+            self.search_results_processed[condition] = _process_search_data(self.search_results, condition)
+            try:
+                self.search_results_processed[condition].to_csv(f"./data_aux/search_results_processed_{condition}.csv", index=False)
+            except Exception:
+                logger.exception("CSV saving failed")
+        self.save_queries = save_queries
+        self.run_dict = {}
+
+    def run_initial_query_baseline(self, repetitions=0):
+        if repetitions <= 0:
+            logger.info("Initial query baseline repetitions must be > 0, skipping...")
+        else:
+            logger.info(f"Running initial query baseline with {repetitions} repetitions...")
+            aux_dict = {"config": {"function": "initial_query_baseline", "repetitions": repetitions}, "metrics":{}}
+            for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
+                logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
+                try:
+                    _, _, first_search_results_first = self.search_results_processed[condition]
+                    selection_dict = _initial_query_baseline_selection(self.source_articles, repetitions)
+                    if self.save_queries:
+                        aux_dict["queries"] = selection_dict
+                    bleu_scores = _calculate_metrics_initial_query(selection_dict, first_search_results_first)
+                    aux_dict["metrics"][condition] = {
+                        "BLEU": bleu_scores
+                    }
+                except Exception:
+                    logger.exception("Initial Query Baseline run failed")
+            # Save to main dict with timestamp as key
+            self.run_dict[get_timestamp()] = aux_dict
+
+    def run_initial_query(self, prompt=None, instructions=None):
+        if prompt is None:
+            logger.info("Initial query prompt is None, skipping...")
+        else:
+            logger.info(f"Running initial query LLM...")
+            logger.info(f"Using prompt: {prompt}")
+            logger.info(f"Using instructions: {instructions}")
+            aux_dict = {"config": {"function": "initial_query_LLM", "prompt": prompt, "instructions": instructions}, "metrics":{}}
+            for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
+                logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
+                try:
+                    _, _, first_search_results_first = self.search_results_processed[condition]
+                    query_dict = _initial_query_llm(self.model, self.source_articles, prompt=prompt, instructions=instructions)
+                    if self.save_queries:
+                        aux_dict["queries"] = query_dict
+                    bleu_scores = _calculate_metrics_initial_query(query_dict, first_search_results_first)
+                    aux_dict["metrics"][condition] = {
+                        "BLEU": bleu_scores
+                    }
+                except Exception:
+                    logger.exception("Initial Query LLM run failed")
+            # Save to main dict with timestamp as key
+            self.run_dict[get_timestamp()] = aux_dict
+
+    def run_reformulation_baseline(self, repetitions=0):
+        if repetitions <= 0:
+            logger.info("Reformulation query baseline repetitions must be > 0, skipping...")
+        else:
+            logger.info(f"Running reformulation baseline with {repetitions} repetitions...")
+            aux_dict = {"config": {"function": "reformulation_baseline", "repetitions": repetitions}, "metrics":{}}
+            for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
+                logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
+                try:
+                    first_search_results, second_search_results, _ = self.search_results_processed[condition]
+                    selection_dict = _reformulation_baseline_selection(first_search_results, repetitions)
+                    if self.save_queries:
+                        aux_dict["queries"] = selection_dict
+                    bleu_scores = _calculate_metrics_reformulation(selection_dict, second_search_results)
+                    aux_dict["metrics"][condition] = {
+                        "BLEU": bleu_scores
+                    }
+                except Exception:
+                    logger.exception("Reformulation Baseline run failed")
+            # Save to main dict with timestamp as key
+            self.run_dict[get_timestamp()] = aux_dict
+
+    def run_reformulation(self, prompt=None, instructions=None):
+        if prompt is None:
+            logger.info("Reformulation query prompt is None, skipping...")
+        else:
+            logger.info(f"Running reformulation query LLM...")
+            logger.info(f"Using prompt: {prompt}")
+            logger.info(f"Using instructions: {instructions}")
+            aux_dict = {"config": {"function": "reformulation_LLM", "prompt": prompt, "instructions": instructions}, "metrics":{}}
+            for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
+                logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
+                try:
+                    first_search_results, second_search_results, _ = self.search_results_processed[condition]
+                    query_dict = _reformulation_llm(self.model, self.source_articles, first_search_results, prompt=prompt, instructions=instructions)
+                    if self.save_queries:
+                        aux_dict["queries"] = query_dict
+                    bleu_scores = _calculate_metrics_reformulation(query_dict, second_search_results)
+                    aux_dict["metrics"][condition] = {
+                        "BLEU": bleu_scores
+                    }
+                except Exception:
+                    logger.exception("Reformulation query LLM run failed")
+            # Save to main dict with timestamp as key
+            self.run_dict[get_timestamp()] = aux_dict
+
+    def run_click_baseline(self):
+        pass
+
+    def run_click(self):
+        pass
+
+    def save_results(self, output_file="./data_out/simllm_results.json", metrics_csv=False):
         try:
-            if initial_query_prompt is not None:
-                query_dict = _initial_query_llm(model, source_articles, prompt=initial_query_prompt, instructions=initial_query_instructions)
-                bleu_scores = _calculate_metrics_initial_query(query_dict, first_search_results_first)
-                results["results"]["initial_query"][condition]["llm"]["metrics"] = {
-                    "BLEU": bleu_scores
-                }
+            # Compute mean for every run and mode
+            for timestamp, content in self.run_dict.items():
+                if "metrics" in content:
+                    self.run_dict[timestamp]["metrics"] = add_means(content["metrics"])
         except Exception:
-            logger.exception("Initial Query LLM run failed")
-        ###### QUERY REFORMULATION ######
-        # Run model-based strategies for reformulation
+            logger.exception("Mean computation failed")
         try:
-            if reformulation_prompt is not None:
-                query_dict = _reformulation_llm(model, source_articles, first_search_results, prompt=reformulation_prompt, instructions=reformulation_instructions)
-                bleu_scores = _calculate_metrics_reformulation(query_dict, second_search_results)
-                results["results"]["reformulation"][condition]["llm"]["metrics"] = {
-                    "BLEU": bleu_scores
-                }
-        except Exception:
-            logger.exception("Reformulation LLM run failed")
-
-    try:
-        # Compute mean of every mode
-        for part in ["initial_query", "reformulation"]:
-            results["results"][part] = add_means(results["results"][part])
-    except Exception:
-        logger.exception("Mean computation failed")
-    try:
-        # Save all results to a single JSON file including the mean
-        with open(output_file, "w") as f:
-            json.dump(results, f, indent=4, ensure_ascii=False)
-    except Exception:
-        logger.exception("JSON saving failed")
-    # Create tables and save CSVs
-    save_results_csv(results, output_file)
-
-def run_baseline(initial_query_baseline_repetitions=0, reformulation_baseline_repetitions=0, reformulation_prompt=None, reformulation_instructions=None, 
-                   condition_filtering="no_boost", output_file="./data_out/baseline.json", save_queries=False):
-    """
-    'read_all', 'multiple_queries', 'own_words', 'read_1st', 'no_boost'
-
-    Execute baselines for initial query and reformulation.
-
-    Args:
-        initial_query_baseline_repetitions (int): Number of baseline repetitions
-            for the initial query. Unused if 0.
-        reformulation_baseline_repetitions (int): Number of baseline repetitions 
-            for the reformulation. Unused if 0.
-        condition_filtering (str or list[str]): Method for condition filtering. Defaults to "no_boost".
-            Will compute for each individual condition and return the mean if list provided.
-            Available conditions: 'read_all', 'multiple_queries', 'own_words', 'read_1st', 'no_boost'
-        output_file (str): Path to the file where the simulation results will 
-            be saved in JSON format. Defaults to "./data_out/results.json".
-        save_queries (bool): Whether to save the generated queries to a dedicated CSV. Defaults to False.
-    """
-    # Results dict to be saved to disk
-    results = {
-        "config": {
-            "initial_query_baseline_repetitions": initial_query_baseline_repetitions,
-            "reformulation_baseline_repetitions": reformulation_baseline_repetitions,
-            "condition_filtering": condition_filtering,
-            "reformulation_query": reformulation_prompt,
-            "reformulation_instructions": reformulation_instructions
-        },
-        "results":{
-            "initial_query": {},
-            "reformulation": {}
-        }
-    }
-    if save_queries:
-        output_queries = {"initial_query": {}, "reformulation": {}}
-    logger.info("Loading Data...")
-    source_articles, search_results = _load_dataset()
-    logger.info(source_articles.head())
-    try:
-        source_articles.to_csv("./data_aux/source_articles.csv", index=False)
-        search_results.to_csv("./data_aux/search_results.csv", index=False)
-    except:
-        logger.exception("CSV saving failed")
-    # If str, to list
-    if isinstance(condition_filtering, str):
-        condition_list = [condition_filtering]
-    else:
-        condition_list = condition_filtering
-    
-    for i, condition in enumerate(condition_list):    # Run pipeline for each condition requested
-        logger.info(f"[{i+1}/{len(condition_list)}] Running condition: {condition}")
-        # Preform results dictionary
-        results["results"]["initial_query"][condition] = {"baseline":{}, "llm":{}}
-        results["results"]["reformulation"][condition] = {"baseline":{}, "llm":{}}
-
-        first_search_results, second_search_results, first_search_results_first = _process_data(search_results, condition)
-        first_search_results.to_csv("./data_aux/first_search_results_"+condition+".csv", index=False)
-        ###### INITIAL QUERY ######
-        # Run selection strategies for initial query
-        try:
-            if initial_query_baseline_repetitions:
-                selection_dict = _initial_query_baseline_selection(source_articles, initial_query_baseline_repetitions)
-                if save_queries:
-                    output_queries["initial_query"][condition] = selection_dict
-                bleu_scores = _calculate_metrics_initial_query(selection_dict, first_search_results_first)
-                results["results"]["initial_query"][condition]["baseline"]["metrics"] = {
-                    "BLEU": bleu_scores
-                }
-        except Exception:
-            logger.exception("Initial Query Baseline run failed")
-        ###### QUERY REFORMULATION ######
-        # Run baseline strategies for reformulation
-        try:
-            if reformulation_baseline_repetitions:
-                selection_dict = _reformulation_baseline_selection(first_search_results, reformulation_baseline_repetitions)
-                if save_queries:
-                    output_queries["reformulation"][condition] = selection_dict
-                bleu_scores = _calculate_metrics_reformulation(selection_dict, second_search_results)
-                results["results"]["reformulation"][condition]["baseline"]["metrics"] = {
-                    "BLEU": bleu_scores
-                }
-        except Exception:
-            logger.exception("Reformulation Baseline run failed")
-    
-    try:
-        # Compute mean of every mode
-        for part in ["initial_query", "reformulation"]:
-            results["results"][part] = add_means(results["results"][part])
-    except Exception:
-        logger.exception("Mean computation failed")
-    try:
-        # Save all results to a single JSON file including the mean
-        with open(output_file, "w") as f:
-            json.dump(results, f, indent=4, ensure_ascii=False)
-    except Exception:
-        logger.exception("JSON saving failed")
-    # Create tables and save CSVs
-    save_results_csv(results, output_file)
-    # Save queries to specific JSON file
-    if save_queries:
-        try:
-            with open(output_file.replace(".json", "_output_queries.json"), "w") as f:
-                json.dump(output_queries, f, indent=4, ensure_ascii=False)
+            with open(output_file, "w") as f:
+                json.dump(self.run_dict, f, indent=4, ensure_ascii=False)
         except Exception:
             logger.exception("JSON saving failed")
+        if metrics_csv:
+            try:
+                save_results_csv(self.run_dict)
+            except Exception:
+                logger.exception("CSV saving failed")

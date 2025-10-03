@@ -2,6 +2,8 @@
 
 Este proyecto tiene como objetivo realizar una simulación de los hábitos de búsqueda de usuarios reales a la hora de comprobar la veracidad de un artículo. De esta manera se usarán diferentes baselines para comparar el rendimiento de modelos base contra modelos LLMs en las diferentes fases de es investigación realizada por usuarios.
 
+Los modelos descargados por Hugging Face Transformers se guardarán en ~/.cache/huggingface/hub
+
 ## Requisitos
 
 - Python 3.8+

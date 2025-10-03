@@ -45,24 +45,6 @@ def remove_duplicates(text):
             seen.add(word)
     return " ".join(unique_words)
 
-def query_length_mean():
-    """
-    Calculate the mean length of queries in the dataset, excluding duplicates. RESULT: 7.75 (7.79 including duplicates)
-    """
-    _, df, _ = load_dataset()
-
-    # Drop duplicate queries
-    print(df.shape)
-    df = df.drop_duplicates(subset=["query"])
-    print(df.shape)
-    # Word count in query col
-    df["word_count"] = df["query"].str.split().str.len()
-
-    # Calc mean of word count
-    mean_word_count = df["word_count"].mean()
-
-    print("Word count mean in 'query' (dropping duplicates):", mean_word_count)
-
 def calculate_metrics(selection_dict, ref_dict):
     # Calcula BLEU
     bleu_scores = {}
@@ -89,71 +71,55 @@ def calculate_metrics(selection_dict, ref_dict):
 
     return bleu_scores
 
-def add_means(section: dict):
-    modes = [k for k in section if k != "mean"]
-    mean_block = {}
+def add_means(metrics_dict: dict):
+    """
+    Añade al diccionario de métricas un modo "mean" que contiene la media de todas las métricas.
+    """
+    suma = defaultdict(float)
+    count = 0
 
-    for sub in ["baseline", "llm"]:
-        acc = defaultdict(lambda: defaultdict(list))
-        for mode in modes:
-            metrics = section[mode].get(sub, {}).get("metrics", {})
-            for metric, vals in metrics.items():
-                for k, v in vals.items():
-                    acc[metric][k].append(v)
+    # Recorremos todos los modos excepto "mean"
+    for mode, data in metrics_dict.items():
+        if mode == "mean":
+            continue
+        for metric_name, metric_values in data.items():  # por ejemplo "BLEU"
+            for key, value in metric_values.items():
+                suma[(metric_name, key)] += value
+        count += 1
 
-        # calcular medias si existen valores
-        mean_metrics = {
-            metric: {k: sum(vs)/len(vs) for k, vs in vals.items()}
-            for metric, vals in acc.items()
-        }
-        mean_block[sub] = {"metrics": mean_metrics} if mean_metrics else {}
+    # Calculamos la media
+    media = defaultdict(dict)
+    for (metric_name, key), total in suma.items():
+        media[metric_name][key] = total / count
 
-    section["mean"] = mean_block
-    return section
+    # Añadimos el modo "mean"
+    metrics_dict["mean"] = dict(media)
 
-def save_results_csv(results, output_file):
-    conditions = ["no_boost", "read_1st", "read_all", "own_words", "multiple_queries", "mean"]
+    return metrics_dict
 
-    def build_table(results_part, section):
-        """
-        results_part = results["results"]["initial_query"] o ["reformulation"]
-        section = "baseline" o "llm"
-        """
+def save_results_csv(data):
+    """
+    Guarda los resultados en archivos CSV, uno por cada timestamp.
+    Cada archivo contiene las métricas para cada condición y modo.
+    """
+    for timestamp, content in data.items():
+        metrics = content["metrics"]
+        
+        # Diccionario para armar DataFrame
         rows = {}
-        for cond in conditions:
-            if cond not in results_part:
-                continue
-            metrics = results_part[cond].get(section, {}).get("metrics", {}).get("BLEU", {})
-            for metric_name, value in metrics.items():
-                if metric_name not in rows:
-                    rows[metric_name] = {}
-                rows[metric_name][cond] = value
-        # Convertir a DataFrame ordenando columnas
-        df = pd.DataFrame(rows).T  # filas = métricas, columnas = condiciones
-        df = df[conditions]  # asegurar orden
-        return df
-    # Initial Query - Baseline
-    try:
-        iq_baseline = build_table(results["results"]["initial_query"], "baseline")
-        iq_baseline.to_csv(output_file.replace(".json", "_initial_query_baseline.csv"), index_label="Modo/condition")
-    except Exception:
-        logger.warning("Couldn't save Initial Query Baseline data to CSV")
-    # Initial Query - LLM
-    try:
-        iq_llm = build_table(results["results"]["initial_query"], "llm")
-        iq_llm.to_csv(output_file.replace(".json", "_initial_query_llm.csv"), index_label="Modo/condition")
-    except Exception:
-        logger.warning("Couldn't save Initial Query LLM data to CSV")
-    # Reformulation - Baseline
-    try:
-        ref_baseline = build_table(results["results"]["reformulation"], "baseline")
-        ref_baseline.to_csv(output_file.replace(".json", "_reformulation_baseline.csv"), index_label="Modo/condition")
-    except Exception:
-        logger.warning("Couldn't save Reformulation Baseline data to CSV")
-    # Reformulation - LLM
-    try:
-        ref_llm = build_table(results["results"]["reformulation"], "llm")
-        ref_llm.to_csv(output_file.replace(".json", "_reformulation_llm.csv"), index_label="Modo/condition")
-    except Exception:
-        logger.warning("Couldn't save Reformulation LLM data to CSV")
-    logger.info("Results saved to CSVs")
+
+        for condition, values in metrics.items():
+            bleu = values.get("BLEU", {})
+            for mode, score in bleu.items():
+                if mode not in rows:
+                    rows[mode] = {}
+                rows[mode][condition] = score
+
+        # Convertir a DataFrame
+        df = pd.DataFrame.from_dict(rows, orient="index")
+        df = df.reset_index().rename(columns={"index": "Modo/condition"})
+
+        # Guardar a CSV con el timestamp en el nombre
+        safe_timestamp = timestamp.replace(":", "-").replace(" ", "_")
+        filename = f"{safe_timestamp}.csv"
+        df.to_csv("./data_out/"+filename, index=False)
