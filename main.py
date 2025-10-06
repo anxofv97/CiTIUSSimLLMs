@@ -25,8 +25,9 @@ if __name__=="__main__":
     reformulation_instructions = "No utilices tu conocimiento interno sobre esta temática, asume que no conoces nada sobre el tema. Solo escribe la consulta textual que escribirías. Responde en inglés."
     
     simllm = SimLLM("qwen3", save_queries=True, condition_list=["no_boost"])
-    simllm.run_initial_query_baseline(repetitions=1)
-    simllm.run_reformulation_baseline(repetitions=1)
-    #simllm.run_initial_query(prompt=prompt, instructions=instructions)
-    #simllm.run_reformulation(prompt=reformulation_prompt, instructions=reformulation_instructions)
-    simllm.save_results(output_file="./data_out/simllm_results.json", metrics_csv=True)
+    #simllm.run_initial_query_baseline(repetitions=1)
+    #simllm.run_reformulation_baseline(repetitions=1)
+    #simllm.run_initial_query(prompt=prompt, instructions=instructions, repetitions=1)
+    #simllm.run_reformulation(prompt=reformulation_prompt, instructions=reformulation_instructions, repetitions=1)
+    simllm.run_click_baseline()
+    simllm.save_results(output_file="./data_out/simllm_results.json", metrics_csv=False)

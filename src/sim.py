@@ -48,10 +48,8 @@ def _process_search_data(data, condition_filtering="no_boost"):
     """
     Processes search results to return first and second search results by user.
         
-    Args:
-        first_search_results (pd.DataFrame): First search results for each user
-        second_search_results (pd.DataFrame): Second search results for each user
-        first_search_results_first (pd.DataFrame): Only one row per search (unique queries). Used to calculate metrics for initial queries.
+    Returns:
+        search_results: DataFrame with all search results filtered by condition, with added 'search_number' column.
     """
     logger.info(f"Processing data using condition \"{condition_filtering}\"...")
     search_results = data.copy() # Make sure original DF is not modified
@@ -75,27 +73,17 @@ def _process_search_data(data, condition_filtering="no_boost"):
     # Drop unused (or duplicated) columns
     search_results = search_results.drop(columns=['_id_user', 'created_at_user', 'prolific_id', 'window_width'])
     
-    # First searches
-    first_search_results = search_results[search_results['search_number'] == 0]
-    
-    # Second searches
-    second_search_results = search_results[search_results['search_number'] == 1]
-
-    # Get only one row of the first search results (list of initial queries)
-    first_search_results_first = search_results.copy()
-    first_search_results_first["created_at_search"] = pd.to_datetime(first_search_results_first["created_at_search"])
-    first_search_results_first = first_search_results_first.sort_values("created_at_search").drop_duplicates(subset="user_id", keep="first")
-    return first_search_results, second_search_results, first_search_results_first
+    return search_results
 
 ###########################
 ###### Initial Query ######
 ###########################
 
-def _initial_query_baseline_selection(source_articles_orig, initial_query_baseline_repetitions=1):
+def _initial_query_baseline_selection(source_articles_orig, repetitions=1):
     """
     Run a baseline simulation with random and popular query selection strategies for initial query.
 
-    initial_query_baseline_repetitions: Number of times to repeat the random query generation for averaging results.
+    repetitions: Number of times to repeat the random query generation for averaging results.
     """
     source_articles = source_articles_orig.copy()
     logger.info("Running initial query baseline selection...")
@@ -130,7 +118,7 @@ def _initial_query_baseline_selection(source_articles_orig, initial_query_baseli
     }
 
     # Make selection for 6 modes using the mapping
-    for _ in range(initial_query_baseline_repetitions):
+    for _ in range(repetitions):
         for mode, col in mode_column_map.items():
             logger.info(f"Running initial query baseline for mode \"{mode}\"")
             for idx, line in enumerate(source_articles[col]):
@@ -146,7 +134,7 @@ def _initial_query_baseline_selection(source_articles_orig, initial_query_baseli
                 selection_dict[mode][url].append(selection_list)
     return selection_dict
 
-def _initial_query_llm(model, source_articles_orig, prompt, instructions=None):
+def _initial_query_llm(model, source_articles_orig, prompt, instructions=None, repetitions=1):
     """
     Run query generation using LLM for initial query.
 
@@ -172,34 +160,38 @@ def _initial_query_llm(model, source_articles_orig, prompt, instructions=None):
     query_dict = {
         mode: {url: [] for url in urls} for mode in mode_column_map.keys()
     }
-
-    for mode, col in mode_column_map.items():
-        logger.info(f"Running initial query LLM for mode \"{mode}\"")
-        for idx, line in enumerate(source_articles[col]):
-            url = source_articles.iloc[idx]["url"]
-            if line:
-                # Replace placeholder in prompt
-                full_prompt = prompt.replace("<PLACEHOLDER_WEB_DATA>", line)
-                logger.info(f"Running prompt: {full_prompt}")
-                logger.debug(f"Instructions: {instructions}")
-                query = model.run_prompt(prompt=full_prompt, instructions=instructions)[1]
-                logger.info(f"Generated query: {query}")
-            else:
-                query = None
-            query_dict[mode][url].append(nltk.word_tokenize(str(query).lower()))    # Query tokenized
+    for _ in range(repetitions):
+        for mode, col in mode_column_map.items():
+            logger.info(f"Running initial query LLM for mode \"{mode}\"")
+            for idx, line in enumerate(source_articles[col]):
+                url = source_articles.iloc[idx]["url"]
+                if line:
+                    # Replace placeholder in prompt
+                    full_prompt = prompt.replace("<PLACEHOLDER_WEB_DATA>", line)
+                    logger.info(f"Running prompt: {full_prompt}")
+                    logger.debug(f"Instructions: {instructions}")
+                    query = model.run_prompt(prompt=full_prompt, instructions=instructions)[1]
+                    logger.info(f"Generated query: {query}")
+                else:
+                    query = None
+                query_dict[mode][url].append(nltk.word_tokenize(str(query).lower()))    # Query tokenized
     return query_dict
 
-def _calculate_metrics_initial_query(selection_dict, first_search_results):
+def _calculate_metrics_initial_query(selection_dict, search_results):
     """
-    Calculate BLEU and BERTScore for the selection_dict against the first_search_results.
+    Calculate BLEU for the selection_dict against the first_search_results.
 
     selection_dict: dict with structure {mode: {url: [[token1, token2], [token1, token2, token3], ...]}}.
     first_search_results: DataFrame with columns 'article' (url) and 'query' (reference query)
     """
     logger.info("Calculating metrics for initial query...")
+    # Get only one row of the first search results (list of initial queries)
+    first_search_results_first = search_results.copy()
+    first_search_results_first["created_at_search"] = pd.to_datetime(first_search_results_first["created_at_search"])
+    first_search_results_first = first_search_results_first.sort_values("created_at_search").drop_duplicates(subset="user_id", keep="first")
     # Prepare references dictionary: url -> list of tokenized queries
     ref_dict = {}
-    for _, row in first_search_results.iterrows():
+    for _, row in first_search_results_first.iterrows():
         url = row["article"]
         query = row["query"]
         if pd.notna(query):
@@ -215,7 +207,7 @@ def _calculate_metrics_initial_query(selection_dict, first_search_results):
 ###### Reformulation ######
 ###########################
 
-def _reformulation_baseline_selection(first_search_results_orig, reformulation_baseline_repetitions=1):
+def _reformulation_baseline_selection(first_search_results_orig, repetitions=1):
     """
     Run a baseline simulation with random and popular query selection strategies for query reformulation.
 
@@ -274,7 +266,7 @@ def _reformulation_baseline_selection(first_search_results_orig, reformulation_b
 
     return selection_dict
 
-def _reformulation_llm(model, source_articles_orig, first_search_results_orig, prompt, instructions=None):
+def _reformulation_llm(model, source_articles_orig, first_search_results_orig, prompt, instructions=None, repetitions=1):
     """
     Run query generation using LLM for reformulation.
 
@@ -323,29 +315,30 @@ def _reformulation_llm(model, source_articles_orig, first_search_results_orig, p
     # Group by user and search (10 results)
     grouped = first_search_results.groupby(["user_id", "created_at_search"])
 
-    for (user_id, search_time), group in grouped:
-        url = group["article"].iloc[0]
-        last_query = group["query"].iloc[0]
-        
-        for mode, (col, n, article_mode) in mode_column_map.items():
-            logger.info(f"Running reformulation LLM for mode \"{mode}\"")
-            logger.info(f"Using col \"{col}\" n \"{n}\" article mode \"{article_mode}\"")
-            article_text = source_articles.loc[source_articles["url"] == url, article_mode].iloc[0]  # Extract article text for url in group
-            subset = group[col].dropna().astype(str)
-            if n:   # All results or N results
-                subset = subset.head(n)
-            entries = subset.tolist()
-            line = "\n".join([f"[{i+1}] {txt}" for i, txt in enumerate(entries)]) # [1] 1st result\n [2] 2nd result\n...
-            if line:
-                # Remove extra spaces and special characters
-                full_prompt = prompt.replace("<PLACEHOLDER_WEB_DATA>", article_text).replace("<PLACEHOLDER_LAST_QUERY>", last_query).replace("<PLACEHOLDER_SERP_DATA>", line)
-                logger.info(f"Running prompt: {full_prompt}")
-                logger.debug(f"Instructions: {instructions}")
-                query = model.run_prompt(prompt=full_prompt, instructions=instructions)[1]
-                logger.info(f"Generated query: {query}")
-            else:
-                query = None
-            query_dict[mode][url].append(nltk.word_tokenize(str(query).lower()))    # Query tokenized
+    for _ in range(repetitions):
+        for (user_id, search_time), group in grouped:
+            url = group["article"].iloc[0]
+            last_query = group["query"].iloc[0]
+            
+            for mode, (col, n, article_mode) in mode_column_map.items():
+                logger.info(f"Running reformulation LLM for mode \"{mode}\"")
+                logger.info(f"Using col \"{col}\" n \"{n}\" article mode \"{article_mode}\"")
+                article_text = source_articles.loc[source_articles["url"] == url, article_mode].iloc[0]  # Extract article text for url in group
+                subset = group[col].dropna().astype(str)
+                if n:   # All results or N results
+                    subset = subset.head(n)
+                entries = subset.tolist()
+                line = "\n".join([f"[{i+1}] {txt}" for i, txt in enumerate(entries)]) # [1] 1st result\n [2] 2nd result\n...
+                if line:
+                    # Remove extra spaces and special characters
+                    full_prompt = prompt.replace("<PLACEHOLDER_WEB_DATA>", article_text).replace("<PLACEHOLDER_LAST_QUERY>", last_query).replace("<PLACEHOLDER_SERP_DATA>", line)
+                    logger.info(f"Running prompt: {full_prompt}")
+                    logger.debug(f"Instructions: {instructions}")
+                    query = model.run_prompt(prompt=full_prompt, instructions=instructions)[1]
+                    logger.info(f"Generated query: {query}")
+                else:
+                    query = None
+                query_dict[mode][url].append(nltk.word_tokenize(str(query).lower()))    # Query tokenized
     return query_dict
 
 def _calculate_metrics_reformulation(selection_dict, remaining_search_results):
@@ -441,11 +434,11 @@ class SimLLM:
             for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
                 logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
                 try:
-                    _, _, first_search_results_first = self.search_results_processed[condition]
+                    search_results = self.search_results_processed[condition]
                     selection_dict = _initial_query_baseline_selection(self.source_articles, repetitions)
                     if self.save_queries:
                         aux_dict["queries"] = selection_dict
-                    bleu_scores = _calculate_metrics_initial_query(selection_dict, first_search_results_first)
+                    bleu_scores = _calculate_metrics_initial_query(selection_dict, search_results)
                     aux_dict["metrics"][condition] = {
                         "BLEU": bleu_scores
                     }
@@ -454,29 +447,32 @@ class SimLLM:
             # Save to main dict with timestamp as key
             self.run_dict[get_timestamp()] = aux_dict
 
-    def run_initial_query(self, prompt=None, instructions=None):
+    def run_initial_query(self, prompt=None, instructions=None, repetitions=1):
         if prompt is None:
             logger.info("Initial query prompt is None, skipping...")
         else:
-            logger.info(f"Running initial query LLM...")
-            logger.info(f"Using prompt: {prompt}")
-            logger.info(f"Using instructions: {instructions}")
-            aux_dict = {"config": {"function": "initial_query_LLM", "prompt": prompt, "instructions": instructions}, "metrics":{}}
-            for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
-                logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
-                try:
-                    _, _, first_search_results_first = self.search_results_processed[condition]
-                    query_dict = _initial_query_llm(self.model, self.source_articles, prompt=prompt, instructions=instructions)
-                    if self.save_queries:
-                        aux_dict["queries"] = query_dict
-                    bleu_scores = _calculate_metrics_initial_query(query_dict, first_search_results_first)
-                    aux_dict["metrics"][condition] = {
-                        "BLEU": bleu_scores
-                    }
-                except Exception:
-                    logger.exception("Initial Query LLM run failed")
-            # Save to main dict with timestamp as key
-            self.run_dict[get_timestamp()] = aux_dict
+            if repetitions > 0:
+                logger.info(f"Running initial query LLM with {repetitions} repetitions...")
+                logger.info(f"Using prompt: {prompt}")
+                logger.info(f"Using instructions: {instructions}")
+                aux_dict = {"config": {"function": "initial_query_LLM", "repetitions": repetitions, "prompt": prompt, "instructions": instructions}, "metrics":{}}
+                for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
+                    logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
+                    try:
+                        search_results = self.search_results_processed[condition]
+                        query_dict = _initial_query_llm(self.model, self.source_articles, prompt=prompt, instructions=instructions, repetitions=repetitions)
+                        if self.save_queries:
+                            aux_dict["queries"] = query_dict
+                        bleu_scores = _calculate_metrics_initial_query(query_dict, search_results)
+                        aux_dict["metrics"][condition] = {
+                            "BLEU": bleu_scores
+                        }
+                    except Exception:
+                        logger.exception("Initial Query LLM run failed")
+                # Save to main dict with timestamp as key
+                self.run_dict[get_timestamp()] = aux_dict
+            else:
+                logger.info("Initial query LLM repetitions must be > 0, skipping...")
 
     def run_reformulation_baseline(self, repetitions=0):
         if repetitions <= 0:
@@ -487,7 +483,11 @@ class SimLLM:
             for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
                 logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
                 try:
-                    first_search_results, second_search_results, _ = self.search_results_processed[condition]
+                    search_results = self.search_results_processed[condition]
+                    # First searches
+                    first_search_results = search_results[search_results['search_number'] == 0]
+                    # Second searches
+                    second_search_results = search_results[search_results['search_number'] == 1]
                     selection_dict = _reformulation_baseline_selection(first_search_results, repetitions)
                     if self.save_queries:
                         aux_dict["queries"] = selection_dict
@@ -500,32 +500,50 @@ class SimLLM:
             # Save to main dict with timestamp as key
             self.run_dict[get_timestamp()] = aux_dict
 
-    def run_reformulation(self, prompt=None, instructions=None):
+    def run_reformulation(self, prompt=None, instructions=None, repetitions=1):
         if prompt is None:
             logger.info("Reformulation query prompt is None, skipping...")
         else:
-            logger.info(f"Running reformulation query LLM...")
-            logger.info(f"Using prompt: {prompt}")
-            logger.info(f"Using instructions: {instructions}")
-            aux_dict = {"config": {"function": "reformulation_LLM", "prompt": prompt, "instructions": instructions}, "metrics":{}}
-            for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
-                logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
-                try:
-                    first_search_results, second_search_results, _ = self.search_results_processed[condition]
-                    query_dict = _reformulation_llm(self.model, self.source_articles, first_search_results, prompt=prompt, instructions=instructions)
-                    if self.save_queries:
-                        aux_dict["queries"] = query_dict
-                    bleu_scores = _calculate_metrics_reformulation(query_dict, second_search_results)
-                    aux_dict["metrics"][condition] = {
-                        "BLEU": bleu_scores
-                    }
-                except Exception:
-                    logger.exception("Reformulation query LLM run failed")
-            # Save to main dict with timestamp as key
-            self.run_dict[get_timestamp()] = aux_dict
+            if repetitions > 0:
+                logger.info(f"Running reformulation LLM with {repetitions} repetitions...")
+                logger.info(f"Using prompt: {prompt}")
+                logger.info(f"Using instructions: {instructions}")
+                aux_dict = {"config": {"function": "reformulation_LLM", "repetitions": repetitions, "prompt": prompt, "instructions": instructions}, "metrics":{}}
+                for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
+                    logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
+                    try:
+                        search_results = self.search_results_processed[condition]
+                        # First searches
+                        first_search_results = search_results[search_results['search_number'] == 0]
+                        # Second searches
+                        second_search_results = search_results[search_results['search_number'] == 1]
+                        query_dict = _reformulation_llm(self.model, self.source_articles, first_search_results, prompt=prompt, instructions=instructions, repetitions=repetitions)
+                        if self.save_queries:
+                            aux_dict["queries"] = query_dict
+                        bleu_scores = _calculate_metrics_reformulation(query_dict, second_search_results)
+                        aux_dict["metrics"][condition] = {
+                            "BLEU": bleu_scores
+                        }
+                    except Exception:
+                        logger.exception("Reformulation query LLM run failed")
+                # Save to main dict with timestamp as key
+                self.run_dict[get_timestamp()] = aux_dict
+            else:
+                logger.info("Reformulation query LLM repetitions must be > 0, skipping...")
+            
 
     def run_click_baseline(self):
-        pass
+        logger.info(f"Running click baseline...")
+        aux_dict = {"config": {"function": "click_baseline"}, "metrics":{}}
+        for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
+            logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
+            try:
+                first_search_results, second_search_results, _ = self.search_results_processed[condition]
+
+            except Exception:
+                logger.exception("Click Baseline run failed")
+        # Save to main dict with timestamp as key
+        self.run_dict[get_timestamp()] = aux_dict
 
     def run_click(self):
         pass
