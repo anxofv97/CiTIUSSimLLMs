@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import re
+import numpy as np
 import pandas as pd
 import logging
 import logging.config
@@ -7,6 +8,14 @@ import json
 import random
 import nltk
 from datetime import datetime
+
+from sklearn.model_selection import KFold
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_curve
+from pyclick.click_models.PBM import PBM
+from pyclick.click_models.UBM import UBM
+from pyclick.click_models.DBN import DBN
+from pyclick.click_models.DCM import DCM
+from pyclick.search_session import SearchResult, SearchSession
 
 from .aux import remove_stopwords, remove_duplicates, next_poisson, calculate_metrics, add_means, save_results_csv
 from .llm import LazyLLM
@@ -79,13 +88,13 @@ def _process_search_data(data, condition_filtering="no_boost"):
 ###### Initial Query ######
 ###########################
 
-def _initial_query_baseline_selection(source_articles_orig, repetitions=1):
+def _initial_query_baseline_selection(source_articles, repetitions=1):
     """
     Run a baseline simulation with random and popular query selection strategies for initial query.
 
     repetitions: Number of times to repeat the random query generation for averaging results.
     """
-    source_articles = source_articles_orig.copy()
+    source_articles = source_articles.copy()
     logger.info("Running initial query baseline selection...")
     logger.info("Cleaning Data...")
     # Include headline for both first_para and full_text
@@ -134,7 +143,7 @@ def _initial_query_baseline_selection(source_articles_orig, repetitions=1):
                 selection_dict[mode][url].append(selection_list)
     return selection_dict
 
-def _initial_query_llm(model, source_articles_orig, prompt, instructions=None, repetitions=1):
+def _initial_query_llm(model, source_articles, prompt, instructions=None, repetitions=1):
     """
     Run query generation using LLM for initial query.
 
@@ -143,7 +152,7 @@ def _initial_query_llm(model, source_articles_orig, prompt, instructions=None, r
     prompt: Prompt template with <DATA> placeholder for article text.
     instructions: Optional instructions for the LLM.
     """
-    source_articles = source_articles_orig.copy()
+    source_articles = source_articles.copy()
     logger.info("Running LLM initial query...")
     # Include headline for both first_para and full_text
     source_articles["first_para"] = source_articles["headline"] + '\n' + source_articles["first_para"]
@@ -207,14 +216,14 @@ def _calculate_metrics_initial_query(selection_dict, search_results):
 ###### Reformulation ######
 ###########################
 
-def _reformulation_baseline_selection(first_search_results_orig, repetitions=1):
+def _reformulation_baseline_selection(first_search_results, repetitions=1):
     """
     Run a baseline simulation with random and popular query selection strategies for query reformulation.
 
     first_search_results: DataFrame with first search results.
     reformulation_baseline_repetitions: Number of times to repeat the random query generation for averaging results.
     """
-    first_search_results = first_search_results_orig.copy()
+    first_search_results = first_search_results.copy()
     logger.info("Running reformulation baseline selection...")
     # Also include name for snippet
     first_search_results["snippet"] = first_search_results["name"] + ' ' + first_search_results["snippet"]
@@ -266,7 +275,7 @@ def _reformulation_baseline_selection(first_search_results_orig, repetitions=1):
 
     return selection_dict
 
-def _reformulation_llm(model, source_articles_orig, first_search_results_orig, prompt, instructions=None, repetitions=1):
+def _reformulation_llm(model, source_articles, first_search_results, prompt, instructions=None, repetitions=1):
     """
     Run query generation using LLM for reformulation.
 
@@ -275,8 +284,8 @@ def _reformulation_llm(model, source_articles_orig, first_search_results_orig, p
     prompt: Prompt template with <DATA> placeholder for article text.
     instructions: Optional instructions for the LLM.
     """
-    source_articles = source_articles_orig.copy()
-    first_search_results = first_search_results_orig.copy()
+    source_articles = source_articles.copy()
+    first_search_results = first_search_results.copy()
     logger.info("Running LLM reformulation query...")
     # Also include name for snippet
     first_search_results["snippet"] = first_search_results["name"] + '\n' + first_search_results["snippet"]
@@ -367,13 +376,89 @@ def _calculate_metrics_reformulation(selection_dict, remaining_search_results):
 ##### Click prediction #####
 ############################
 
-def _click_baseline(search_results):
-    pass
+def _click_baseline(search_results, click_threshold=0.3):
+    search_results = search_results.copy()
+    search_results['visited'] = search_results['visited'].astype(int)
+    # Create session identifier using user_id + created_at_search
+    search_results["session_id"] = search_results["user_id"].astype(str) + "_" + search_results["created_at_search"].astype(str)
+    # Agrupar por sesión y ordenar por posición
+    sessions = []
+    for session_id, group in search_results.groupby("session_id"):
+        group = group.sort_values("position")
+        session = SearchSession(query="")
+        for _, row in group.iterrows():
+            sr = SearchResult(
+                search_result_id=row.get("url", ""),
+                click=int(row["visited"])
+            )
+            session.web_results.append(sr)
+        sessions.append(session)
 
+    logger.info(f"Número total de sesiones: {len(sessions)}")
+
+    click_models = {
+        "PBM": PBM(),
+        "UBM": UBM(),
+        "DBN": DBN(),
+        "DCM": DCM()
+    }
+
+    kf = KFold(n_splits=10, shuffle=True, random_state=42)
+
+    results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []} 
+            for name in click_models.keys()}
+
+    for train_index, test_index in kf.split(sessions):
+        train_sessions = [sessions[i] for i in train_index]
+        test_sessions = [sessions[i] for i in test_index]
+
+        for name, model in click_models.items():
+            model.train(train_sessions)
+
+            y_true = []
+            y_probs = []
+
+            for session in test_sessions:
+                probs = model.get_full_click_probs(session)
+                for sr, p in zip(session.web_results, probs):
+                    y_true.append(sr.click)
+                    y_probs.append(p)
+
+            # Encontrar el threshold que maximiza F1
+            f1_scores = []
+            thresholds = np.linspace(0, 1, 101)  # 0.00, 0.01, ..., 1.00
+            for t in thresholds:
+                y_pred = [int(p >= t) for p in y_probs]
+                f1_scores.append(f1_score(y_true, y_pred, zero_division=0))
+
+            best_idx = np.argmax(f1_scores)
+            best_threshold = thresholds[best_idx]
+
+            # Usar el mejor threshold para las métricas finales
+            y_pred = [int(p >= best_threshold) for p in y_probs]
+
+            results[name]["accuracy"].append(accuracy_score(y_true, y_pred))
+            results[name]["precision"].append(precision_score(y_true, y_pred, zero_division=0))
+            results[name]["recall"].append(recall_score(y_true, y_pred, zero_division=0))
+            results[name]["f1"].append(f1_score(y_true, y_pred, zero_division=0))
+
+            logger.info(f"{name} - Best threshold: {best_threshold:.2f}")
+
+    # Promediar resultados y crear DataFrame
+    summary = []
+    for name in click_models.keys():
+        summary.append([
+            name,
+            np.mean(results[name]["accuracy"]),
+            np.mean(results[name]["precision"]),
+            np.mean(results[name]["recall"]),
+            np.mean(results[name]["f1"])
+        ])
+
+    metrics_df = pd.DataFrame(summary, columns=["Metric", "Accuracy", "Precision", "Recall", "F1 Score"])
+    return metrics_df
+    
 def _click_llm():
-    pass
-
-def _calculate_metrics_click(selection_dict, remaining_search_results):
     pass
 
 ############################
@@ -538,8 +623,9 @@ class SimLLM:
         for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
             logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
             try:
-                first_search_results, second_search_results, _ = self.search_results_processed[condition]
-
+                search_results = self.search_results_processed[condition]
+                metrics_df = _click_baseline(search_results)
+                logger.info(metrics_df)
             except Exception:
                 logger.exception("Click Baseline run failed")
         # Save to main dict with timestamp as key
