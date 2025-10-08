@@ -9,6 +9,7 @@ import random
 import nltk
 from datetime import datetime
 
+from pyparsing import line
 from sklearn.model_selection import KFold
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_curve
 from pyclick.click_models.PBM import PBM
@@ -266,7 +267,7 @@ def _reformulation_baseline_selection(first_search_results, repetitions=1):
 
             # Generate selection
             selection_dict[mode][url] = []
-            for _ in range(reformulation_baseline_repetitions):
+            for _ in range(repetitions):
                 if words:
                     selection_list = [random.choice(words) for _ in range(next_poisson())]
                 else:
@@ -376,7 +377,7 @@ def _calculate_metrics_reformulation(selection_dict, remaining_search_results):
 ##### Click prediction #####
 ############################
 
-def _click_baseline(search_results, click_threshold=0.3):
+def _click_baseline(search_results):
     search_results = search_results.copy()
     search_results['visited'] = search_results['visited'].astype(int)
     # Create session identifier using user_id + created_at_search
@@ -386,7 +387,8 @@ def _click_baseline(search_results, click_threshold=0.3):
     for session_id, group in search_results.groupby("session_id"):
         group = group.sort_values("position")
         session = SearchSession(query="")
-        for _, row in group.iterrows():
+        max_results = 10    # Fix to ensure model doesn't crash by getting more ranks than expected
+        for _, row in group.head(max_results).iterrows():
             sr = SearchResult(
                 search_result_id=row.get("url", ""),
                 click=int(row["visited"])
@@ -411,7 +413,7 @@ def _click_baseline(search_results, click_threshold=0.3):
     for train_index, test_index in kf.split(sessions):
         train_sessions = [sessions[i] for i in train_index]
         test_sessions = [sessions[i] for i in test_index]
-
+        logger.info("Train sessions: {}, Test sessions: {}".format(len(train_sessions), len(test_sessions)))
         for name, model in click_models.items():
             model.train(train_sessions)
 
@@ -457,10 +459,75 @@ def _click_baseline(search_results, click_threshold=0.3):
 
     metrics_df = pd.DataFrame(summary, columns=["Metric", "Accuracy", "Precision", "Recall", "F1 Score"])
     return metrics_df
-    
-def _click_llm():
-    pass
 
+def _click_llm(model, search_results, source_articles, prompt, instructions, repetitions):
+    search_results = search_results.copy()
+    search_results['visited'] = search_results['visited'].astype(int)
+    # Create session identifier using user_id + created_at_search
+    search_results["session_id"] = search_results["user_id"].astype(str) + "_" + search_results["created_at_search"].astype(str)
+
+    mode_column_map = {
+        "name_llm_headline": ("name", None, "headline") # All results
+    }
+
+    results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []} 
+            for name in mode_column_map.keys()}
+
+    for _ in range(repetitions):
+        # Agrupar por sesión y ordenar por posición
+        sessions = []
+        for session_id, group in search_results.groupby("session_id"):
+            group = group.sort_values("position")
+            url = group["article"].iloc[0]
+            last_query = group["query"].iloc[0]
+            
+            for mode, (col, n, article_mode) in mode_column_map.items():
+                logger.info(f"Running click LLM for mode \"{mode}\"")
+                logger.info(f"Using col \"{col}\" n \"{n}\" article mode \"{article_mode}\"")
+                article_text = source_articles.loc[source_articles["url"] == url, article_mode].iloc[0]  # Extract article text for url in group
+                subset = group[col].dropna().astype(str)
+                if n:   # All results or N results
+                    subset = subset.head(n)
+                entries = subset.tolist()
+                line = "\n".join([f"[{i+1}] {txt}" for i, txt in enumerate(entries)]) # [1] 1st result\n [2] 2nd result\n...
+                n_results = len(entries)    # Fix to avoid crash when less than 10 results
+                if line:
+                    full_prompt = prompt.replace("<PLACEHOLDER_WEB_DATA>", article_text).replace("<PLACEHOLDER_LAST_QUERY>", last_query).replace("<PLACEHOLDER_SERP_DATA>", line)
+                    logger.info(f"Running prompt: {full_prompt}")
+                    logger.debug(f"Instructions: {instructions}")
+                    response = model.run_prompt(prompt=full_prompt, instructions=instructions)[1]
+                    logger.info(f"Response: {response}")
+                    try:  # Parse response as list of int
+                        response = [int(x) for x in response.strip("[]").replace(" ", "").split(",")]   # Str to list of int
+                        y_pred = response[:n_results] + [0]*(n_results - len(response[:n_results])) # Make sure predicted has n_results length
+                    except Exception as e:
+                        logger.exception("Error parsing response, setting y_pred to all 0")
+                        y_pred = [0]*n_results
+                else:
+                    y_pred = [0]*n_results
+                # y_true: los valores reales de click para los n_results resultados
+                y_true = group.sort_values("position")["visited"].head(n_results).tolist()
+
+                logger.info(f"y_true: {group.sort_values('position')['visited'].head(n_results).tolist()}")
+                logger.info(f"y_pred: {y_pred}")
+                results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
+                results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=0))
+                results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=0))
+                results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=0))
+
+    # Promediar resultados y crear DataFrame
+    summary = []
+    for mode in mode_column_map.keys():
+        summary.append([
+            mode,
+            np.mean(results[mode]["accuracy"]),
+            np.mean(results[mode]["precision"]),
+            np.mean(results[mode]["recall"]),
+            np.mean(results[mode]["f1"])
+        ])
+
+    metrics_df = pd.DataFrame(summary, columns=["Mode", "Accuracy", "Precision", "Recall", "F1 Score"])
+    return metrics_df
 ############################
 ######### Stopping #########
 ############################
@@ -501,7 +568,6 @@ class SimLLM:
         self.condition_list = condition_list
         self.search_results_processed = {}
         for condition in self.condition_list:
-            logger.info(f"Processing data for condition \"{condition}\"...")
             self.search_results_processed[condition] = _process_search_data(self.search_results, condition)
             try:
                 self.search_results_processed[condition].to_csv(f"./data_aux/search_results_processed_{condition}.csv", index=False)
@@ -626,13 +692,28 @@ class SimLLM:
                 search_results = self.search_results_processed[condition]
                 metrics_df = _click_baseline(search_results)
                 logger.info(metrics_df)
+                metrics_dict = {row["Metric"]: {k: v for k, v in row.items() if k != "Metric"} for row in metrics_df.to_dict(orient="records")}
+                aux_dict["metrics"][condition] = metrics_dict
             except Exception:
                 logger.exception("Click Baseline run failed")
         # Save to main dict with timestamp as key
         self.run_dict[get_timestamp()] = aux_dict
 
-    def run_click(self):
-        pass
+    def run_click(self, prompt=None, instructions=None, repetitions=1):
+        logger.info(f"Running click baseline...")
+        aux_dict = {"config": {"function": "click_llm"}, "metrics":{}}
+        for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
+            logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
+            try:
+                search_results = self.search_results_processed[condition]
+                metrics_df = _click_llm(self.model, search_results, self.source_articles, prompt=prompt, instructions=instructions, repetitions=repetitions)
+                logger.info(metrics_df)
+                metrics_dict = {row["Mode"]: {k: v for k, v in row.items() if k != "Mode"} for row in metrics_df.to_dict(orient="records")}
+                aux_dict["metrics"][condition] = metrics_dict
+            except Exception:
+                logger.exception("Click LLM run failed")
+        # Save to main dict with timestamp as key
+        self.run_dict[get_timestamp()] = aux_dict
 
     def save_results(self, output_file="./data_out/simllm_results.json", metrics_csv=False):
         try:

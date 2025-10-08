@@ -19,6 +19,7 @@ logs/
 data_out/
 data_out_saved/
 data_aux/
+pages_json/
 
 # Token or secret files
 token_hf

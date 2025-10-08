@@ -4,6 +4,7 @@ import pandas as pd
 import numpy as np
 import string
 import re
+import os
 import nltk
 from nltk.corpus import stopwords
 from nltk.translate.bleu_score import corpus_bleu, SmoothingFunction
@@ -97,29 +98,24 @@ def add_means(metrics_dict: dict):
 
     return metrics_dict
 
-def save_results_csv(data):
+def save_results_csv(data, output_dir="./data_out"):
     """
     Guarda los resultados en archivos CSV, uno por cada timestamp.
     Cada archivo contiene las métricas para cada condición y modo.
     """
+    os.makedirs(output_dir, exist_ok=True)
     for timestamp, content in data.items():
-        metrics = content["metrics"]
-        
-        # Diccionario para armar DataFrame
-        rows = {}
-
-        for condition, values in metrics.items():
-            bleu = values.get("BLEU", {})
-            for mode, score in bleu.items():
-                if mode not in rows:
-                    rows[mode] = {}
-                rows[mode][condition] = score
-
-        # Convertir a DataFrame
-        df = pd.DataFrame.from_dict(rows, orient="index")
-        df = df.reset_index().rename(columns={"index": "Modo/condition"})
-
-        # Guardar a CSV con el timestamp en el nombre
-        safe_timestamp = timestamp.replace(":", "-").replace(" ", "_")
-        filename = f"{safe_timestamp}.csv"
-        df.to_csv("./data_out/"+filename, index=False)
+        metrics = content.get("metrics", {})
+        rows = []
+        for condition, modes in metrics.items():
+            for mode, values in modes.items():
+                if isinstance(values, dict):
+                    row = {"timestamp": timestamp, "condition": condition, "mode": mode}
+                    row.update(values)
+                    rows.append(row)
+        if rows:
+            df = pd.DataFrame(rows)
+            # Limpia el timestamp para usarlo en el nombre del archivo
+            safe_timestamp = timestamp.replace(":", "-").replace(" ", "_")
+            csv_path = os.path.join(output_dir, f"results_{safe_timestamp}.csv")
+            df.to_csv(csv_path, index=False)
