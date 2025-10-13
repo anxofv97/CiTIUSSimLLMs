@@ -25,22 +25,24 @@ if __name__=="__main__":
     reformulation_prompt_no_length = "Eres una persona que está interesada en verificar la información leída en una página web. La información de la web que quieres verificar figura debajo en la sección WEB_DATA. Ya has realizado la búsqueda que figura en la sección LAST_QUERY. Esta búsqueda ha obtenido los resultados que figuran en la sección SERP_DATA. Tu tarea es, teniendo en cuenta tanto la información de la web a verificar como los resultados obtenidos en la búsqueda anterior, escribir una nueva consulta textual que realizarías en un motor de búsqueda para verificar la información.\n<WEB_DATA><PLACEHOLDER_WEB_DATA><WEB_DATA>\n<LAST_QUERY><PLACEHOLDER_LAST_QUERY><LAST_QUERY>\n<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>"
     reformulation_instructions = "No utilices tu conocimiento interno sobre esta temática, asume que no conoces nada sobre el tema. Solo escribe la consulta textual que escribirías. Responde en inglés."
     
-    click_prompt = "Eres una persona que está interesada en verificar la información leída en una página web. La información de la web que quieres verificar figura debajo en la sección WEB_DATA. Has realizado la búsqueda que figura en la sección LAST_QUERY. Esta búsqueda ha obtenido los resultados que figuran en la sección SERP_DATA. Tu tarea es, teniendo en cuenta tanto la información de la web a verificar como los resultados obtenidos en la búsqueda, decidir que resultados vale la pena investigar en mayor profundidad. Para ello, responde con una lista (de tamaño 10) con un 1 en las posiciones que clicarías y un 0 en las que no.\n<WEB_DATA><PLACEHOLDER_WEB_DATA><WEB_DATA>\n<LAST_QUERY><PLACEHOLDER_LAST_QUERY><LAST_QUERY>\n<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>"
-    click_instructions = "No utilices tu conocimiento interno sobre esta temática, asume que no conoces nada sobre el tema. Solo escribe la lista de clicks que harías en formato \"[x, x, x, x, x, x, x, x, x, x]\"."
+    click_prompt = "Eres una persona que está interesada en verificar la información leída en una página web. La información de la web que quieres verificar figura debajo en la sección WEB_DATA. Has realizado la búsqueda que figura en la sección LAST_QUERY. Esta búsqueda ha obtenido los resultados que figuran en la sección SERP_DATA. Tu tarea es, teniendo en cuenta tanto la información de la web a verificar como los resultados obtenidos en la búsqueda, decidir en qué resultados clicar para investigar en mayor profundidad.\n<WEB_DATA><PLACEHOLDER_WEB_DATA><WEB_DATA>\n<LAST_QUERY><PLACEHOLDER_LAST_QUERY><LAST_QUERY>\n<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>"
+    click_prompt_person = "Eres una persona que está interesada en verificar la información leída en una página web. La información de la web que quieres verificar figura debajo en la sección WEB_DATA. Has realizado la búsqueda que figura en la sección LAST_QUERY. Esta búsqueda ha obtenido los resultados que figuran en la sección SERP_DATA. Tu tarea es, teniendo en cuenta tanto la información de la web a verificar como los resultados obtenidos en la búsqueda, decidir en qué resultados clicar para investigar en mayor profundidad. Ten en cuenta que debes actuar como una persona, por lo tanto te cansas y no clicarás en demasiados resultados, generalmente 0, 1 o 2.\n<WEB_DATA><PLACEHOLDER_WEB_DATA><WEB_DATA>\n<LAST_QUERY><PLACEHOLDER_LAST_QUERY><LAST_QUERY>\n<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>"
+    click_instructions = "No utilices tu conocimiento interno sobre esta temática, asume que no conoces nada sobre el tema. Solo escribe la lista de clicks que harías en formato \"[x, x, x, x, x, x, x, x, x, x]\". Esta lista debe ser de tamaño 10 y tener un 1 en las posiciones que clicarías y un 0 en las que no."
 
     # No boost condition
     simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"])
     # Other conditions
-    #simllm = SimLLM("qwen3", save_queries=True, condition_list=['read_all', 'multiple_queries', 'own_words', 'read_1st'])
+    #simllm = SimLLM("qwen3", save_queries=False, condition_list=['read_all', 'multiple_queries', 'own_words', 'read_1st'])
     
     # Baselines
     #simllm.run_initial_query_baseline(repetitions=1)
     #simllm.run_reformulation_baseline(repetitions=1)
-    #simllm.run_click_baseline()
+    #simllm.run_click_baseline(repetitions=1000)
 
     # LLM runs
     #simllm.run_initial_query(prompt=prompt, instructions=instructions, repetitions=1)
     #simllm.run_reformulation(prompt=reformulation_prompt, instructions=reformulation_instructions, repetitions=1)
-    simllm.run_click(prompt=click_prompt, instructions=click_instructions)
+    simllm.run_click(prompt=click_prompt, instructions=click_instructions, repetitions=50, temperature=0.1)
+    simllm.run_click(prompt=click_prompt_person, instructions=click_instructions, repetitions=50, temperature=0.1)
 
-    simllm.save_results(output_file="./data_out/simllm_results.json", metrics_csv=True)
+    simllm.save_results(output_file="./data_out/click_no_boost.json", metrics_csv=True)

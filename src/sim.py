@@ -82,8 +82,59 @@ def _process_search_data(data, condition_filtering="no_boost"):
     search_results = search_results[other_cols + cols_to_move_end]
     # Drop unused (or duplicated) columns
     search_results = search_results.drop(columns=['_id_user', 'created_at_user', 'prolific_id', 'window_width'])
-    
+
     return search_results
+
+def _create_search_session_folds(search_results):
+    """
+    Processes search results to create search sessions for click models. Each session corresponds to a user search (10 results).
+
+    Returns:
+        folds: dict with structure {fold_idx: {"train_idx": [], "test_idx": [], "train_sessions": [], "test_sessions": [], "train_session_ids": [], "test_session_ids": []}}
+    """
+    search_results = search_results.copy()
+    search_results['visited'] = search_results['visited'].astype(int)
+    search_results["session_id"] = search_results["user_id"].astype(str) + "_" + search_results["created_at_search"].astype(str)
+
+    # Agrupar por sesión y ordenar por posición
+    sessions = []
+    session_ids = []
+    for session_id, group in search_results.groupby("session_id"):
+        group = group.sort_values("position")
+        session = SearchSession(query="")
+        max_results = 10
+        for _, row in group.head(max_results).iterrows():
+            sr = SearchResult(
+                search_result_id=row.get("url", ""),
+                click=int(row["visited"])
+            )
+            session.web_results.append(sr)
+        sessions.append(session)
+        session_ids.append(session_id)
+
+    
+    # Count sessions by number of clicks
+    logger.info(f"Número total de sesiones: {len(sessions)}")
+    click_counts = {}
+    for session in sessions:
+        n_clicks = sum(sr.click for sr in session.web_results)
+        click_counts[n_clicks] = click_counts.get(n_clicks, 0) + 1
+    for n_clicks in sorted(click_counts.keys()):
+        logger.info(f"Sesiones con {n_clicks} clicks: {click_counts[n_clicks]}")
+
+    # Create folds
+    kf = KFold(n_splits=10, shuffle=True, random_state=42)
+    folds = {}
+    for fold_idx, (train_index, test_index) in enumerate(kf.split(sessions)):
+        folds[fold_idx] = {
+            "train_idx": train_index.tolist(),
+            "test_idx": test_index.tolist(),
+            "train_sessions": [sessions[i] for i in train_index],
+            "test_sessions": [sessions[i] for i in test_index],
+            "train_session_ids": [session_ids[i] for i in train_index],
+            "test_session_ids": [session_ids[i] for i in test_index],
+        }
+    return folds
 
 ###########################
 ###### Initial Query ######
@@ -325,7 +376,8 @@ def _reformulation_llm(model, source_articles, first_search_results, prompt, ins
     # Group by user and search (10 results)
     grouped = first_search_results.groupby(["user_id", "created_at_search"])
 
-    for _ in range(repetitions):
+    for i in range(repetitions):
+        logger.info(f"Reformulation repetition {i+1}/{repetitions}")
         for (user_id, search_time), group in grouped:
             url = group["article"].iloc[0]
             last_query = group["query"].iloc[0]
@@ -377,27 +429,10 @@ def _calculate_metrics_reformulation(selection_dict, remaining_search_results):
 ##### Click prediction #####
 ############################
 
-def _click_baseline(search_results):
-    search_results = search_results.copy()
-    search_results['visited'] = search_results['visited'].astype(int)
-    # Create session identifier using user_id + created_at_search
-    search_results["session_id"] = search_results["user_id"].astype(str) + "_" + search_results["created_at_search"].astype(str)
-    # Agrupar por sesión y ordenar por posición
-    sessions = []
-    for session_id, group in search_results.groupby("session_id"):
-        group = group.sort_values("position")
-        session = SearchSession(query="")
-        max_results = 10    # Fix to ensure model doesn't crash by getting more ranks than expected
-        for _, row in group.head(max_results).iterrows():
-            sr = SearchResult(
-                search_result_id=row.get("url", ""),
-                click=int(row["visited"])
-            )
-            session.web_results.append(sr)
-        sessions.append(session)
-
-    logger.info(f"Número total de sesiones: {len(sessions)}")
-
+def _click_baseline(folds, repetitions=1):
+    """
+    Run a baseline simulation.
+    """
     click_models = {
         "PBM": PBM(),
         "UBM": UBM(),
@@ -405,48 +440,36 @@ def _click_baseline(search_results):
         "DCM": DCM()
     }
 
-    kf = KFold(n_splits=10, shuffle=True, random_state=42)
-
     results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []} 
             for name in click_models.keys()}
 
-    for train_index, test_index in kf.split(sessions):
-        train_sessions = [sessions[i] for i in train_index]
-        test_sessions = [sessions[i] for i in test_index]
-        logger.info("Train sessions: {}, Test sessions: {}".format(len(train_sessions), len(test_sessions)))
+    for i, fold in enumerate(folds.values()):
+        train_sessions = fold["train_sessions"]
+        test_sessions = fold["test_sessions"]
+        logger.info(f"Fold {i+1}/{len(folds)}: Train sessions: {len(train_sessions)}, Test sessions: {len(test_sessions)}")
         for name, model in click_models.items():
             model.train(train_sessions)
 
-            y_true = []
-            y_probs = []
+            acc_list, prec_list, rec_list, f1_list = [], [], [], []
 
             for session in test_sessions:
                 probs = model.get_full_click_probs(session)
-                for sr, p in zip(session.web_results, probs):
-                    y_true.append(sr.click)
-                    y_probs.append(p)
+                y_true = [sr.click for sr in session.web_results]
 
-            # Encontrar el threshold que maximiza F1
-            f1_scores = []
-            thresholds = np.linspace(0, 1, 101)  # 0.00, 0.01, ..., 1.00
-            for t in thresholds:
-                y_pred = [int(p >= t) for p in y_probs]
-                f1_scores.append(f1_score(y_true, y_pred, zero_division=0))
+                # Repeticiones de predicción aleatoria
+                for _ in range(repetitions):
+                    y_pred = [1 if random.random() < p else 0 for p in probs]
+                    acc_list.append(accuracy_score(y_true, y_pred))
+                    prec_list.append(precision_score(y_true, y_pred, zero_division=0))
+                    rec_list.append(recall_score(y_true, y_pred, zero_division=0))
+                    f1_list.append(f1_score(y_true, y_pred, zero_division=0))
 
-            best_idx = np.argmax(f1_scores)
-            best_threshold = thresholds[best_idx]
+            results[name]["accuracy"].append(np.mean(acc_list))
+            results[name]["precision"].append(np.mean(prec_list))
+            results[name]["recall"].append(np.mean(rec_list))
+            results[name]["f1"].append(np.mean(f1_list))
 
-            # Usar el mejor threshold para las métricas finales
-            y_pred = [int(p >= best_threshold) for p in y_probs]
-
-            results[name]["accuracy"].append(accuracy_score(y_true, y_pred))
-            results[name]["precision"].append(precision_score(y_true, y_pred, zero_division=0))
-            results[name]["recall"].append(recall_score(y_true, y_pred, zero_division=0))
-            results[name]["f1"].append(f1_score(y_true, y_pred, zero_division=0))
-
-            logger.info(f"{name} - Best threshold: {best_threshold:.2f}")
-
-    # Promediar resultados y crear DataFrame
+    # Mean results and create DataFrame
     summary = []
     for name in click_models.keys():
         summary.append([
@@ -460,60 +483,73 @@ def _click_baseline(search_results):
     metrics_df = pd.DataFrame(summary, columns=["Metric", "Accuracy", "Precision", "Recall", "F1 Score"])
     return metrics_df
 
-def _click_llm(model, search_results, source_articles, prompt, instructions, repetitions):
+def _click_llm(model, search_results, source_articles, folds, prompt, instructions, repetitions, temperature=0.7):
     search_results = search_results.copy()
     search_results['visited'] = search_results['visited'].astype(int)
     # Create session identifier using user_id + created_at_search
     search_results["session_id"] = search_results["user_id"].astype(str) + "_" + search_results["created_at_search"].astype(str)
 
     mode_column_map = {
-        "name_llm_headline": ("name", None, "headline") # All results
+        "name_llm_headline": ("name", None, "headline"), # All results
+        "snippet_llm_headline": ("snippet", None, "headline"),
+        "name_llm_first_para": ("name", None, "first_para"),
+        "snippet_llm_first_para": ("snippet", None, "first_para"),
+        "name_llm_full_text": ("name", None, "full_text"),
+        "snippet_llm_full_text": ("snippet", None, "full_text"),
     }
 
     results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []} 
             for name in mode_column_map.keys()}
 
-    for _ in range(repetitions):
-        # Agrupar por sesión y ordenar por posición
-        sessions = []
-        for session_id, group in search_results.groupby("session_id"):
-            group = group.sort_values("position")
-            url = group["article"].iloc[0]
-            last_query = group["query"].iloc[0]
-            
-            for mode, (col, n, article_mode) in mode_column_map.items():
-                logger.info(f"Running click LLM for mode \"{mode}\"")
-                logger.info(f"Using col \"{col}\" n \"{n}\" article mode \"{article_mode}\"")
-                article_text = source_articles.loc[source_articles["url"] == url, article_mode].iloc[0]  # Extract article text for url in group
-                subset = group[col].dropna().astype(str)
-                if n:   # All results or N results
-                    subset = subset.head(n)
-                entries = subset.tolist()
-                line = "\n".join([f"[{i+1}] {txt}" for i, txt in enumerate(entries)]) # [1] 1st result\n [2] 2nd result\n...
-                n_results = len(entries)    # Fix to avoid crash when less than 10 results
-                if line:
-                    full_prompt = prompt.replace("<PLACEHOLDER_WEB_DATA>", article_text).replace("<PLACEHOLDER_LAST_QUERY>", last_query).replace("<PLACEHOLDER_SERP_DATA>", line)
-                    logger.info(f"Running prompt: {full_prompt}")
-                    logger.debug(f"Instructions: {instructions}")
-                    response = model.run_prompt(prompt=full_prompt, instructions=instructions)[1]
-                    logger.info(f"Response: {response}")
-                    try:  # Parse response as list of int
-                        response = [int(x) for x in response.strip("[]").replace(" ", "").split(",")]   # Str to list of int
-                        y_pred = response[:n_results] + [0]*(n_results - len(response[:n_results])) # Make sure predicted has n_results length
-                    except Exception as e:
-                        logger.exception("Error parsing response, setting y_pred to all 0")
-                        y_pred = [0]*n_results
-                else:
-                    y_pred = [0]*n_results
-                # y_true: los valores reales de click para los n_results resultados
-                y_true = group.sort_values("position")["visited"].head(n_results).tolist()
+    for i, fold in enumerate(folds.values()):
+        logger.info(f"Fold {i+1}/{len(folds)}: Test sessions: {len(fold['test_sessions'])}")
+        # Seleccionamos ids de los fold de test
+        test_session_ids = fold["test_session_ids"]
+        test_df = search_results[search_results["session_id"].isin(test_session_ids)]
+        for i in range(repetitions):
+            logger.info(f"Click prediction repetition {i+1}/{repetitions}")
+            for session_id, group in test_df.groupby("session_id"):
+                group = group.sort_values("position")
+                url = group["article"].iloc[0]
+                last_query = group["query"].iloc[0]
+                
+                for mode, (col, n, article_mode) in mode_column_map.items():
+                    logger.info(f"Running click LLM for mode \"{mode}\"")
+                    logger.info(f"Using col \"{col}\" n \"{n}\" article mode \"{article_mode}\"")
+                    article_text = source_articles.loc[source_articles["url"] == url, article_mode].iloc[0]  # Extract article text for url in group
+                    subset = group[col].dropna().astype(str)
+                    if n:   # All results or N results
+                        subset = subset.head(n)
+                    entries = subset.tolist()
+                    line = "\n".join([f"[{i+1}] {txt}" for i, txt in enumerate(entries)]) # [1] 1st result\n [2] 2nd result\n...
+                    n_results = len(entries)    # Fix to avoid crash when less than 10 results
+                    if line:
+                        full_prompt = prompt.replace("<PLACEHOLDER_WEB_DATA>", article_text).replace("<PLACEHOLDER_LAST_QUERY>", last_query).replace("<PLACEHOLDER_SERP_DATA>", line)
+                        logger.info(f"Running prompt: {full_prompt}")
+                        logger.debug(f"Instructions: {instructions}")
+                        response = model.run_prompt(prompt=full_prompt, instructions=instructions, temperature=temperature)[1]
+                        logger.info(f"Response: {response}")
+                        try:  # Parse response as list of int
+                            response = [int(x) for x in response.strip("[]").replace(" ", "").split(",")]   # Str to list of int
+                            # Make sure y_pred only contains 0 and 1. If not, set all to 0
+                            if any(x not in [0, 1] for x in response):
+                                raise ValueError("Response contains values other than 0 and 1")
 
-                logger.info(f"y_true: {group.sort_values('position')['visited'].head(n_results).tolist()}")
-                logger.info(f"y_pred: {y_pred}")
-                results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
-                results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=0))
-                results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=0))
-                results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=0))
+                            y_pred = response[:n_results] + [0]*(n_results - len(response[:n_results])) # Make sure predicted has n_results length
+                        except Exception as e:
+                            logger.exception("Error parsing response, setting y_pred to all 0")
+                            y_pred = [0]*n_results
+                    else:
+                        y_pred = [0]*n_results
+                    # y_true: los valores reales de click para los n_results resultados
+                    y_true = group.sort_values("position")["visited"].head(n_results).tolist()
+
+                    logger.info(f"y_true: {group.sort_values('position')['visited'].head(n_results).tolist()}")
+                    logger.info(f"y_pred: {y_pred}")
+                    results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
+                    results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=0))
+                    results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=0))
+                    results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=0))
 
     # Promediar resultados y crear DataFrame
     summary = []
@@ -567,8 +603,12 @@ class SimLLM:
         self.model = LazyLLM(llm_model_name)
         self.condition_list = condition_list
         self.search_results_processed = {}
+        self.search_session_folds = {}
         for condition in self.condition_list:
+            # Process search results for each condition
             self.search_results_processed[condition] = _process_search_data(self.search_results, condition)
+            # Create folds of search sessions for each condition
+            self.search_session_folds[condition] = _create_search_session_folds(self.search_results_processed[condition])
             try:
                 self.search_results_processed[condition].to_csv(f"./data_aux/search_results_processed_{condition}.csv", index=False)
             except Exception:
@@ -683,14 +723,14 @@ class SimLLM:
                 logger.info("Reformulation query LLM repetitions must be > 0, skipping...")
             
 
-    def run_click_baseline(self):
+    def run_click_baseline(self, repetitions=1):
         logger.info(f"Running click baseline...")
-        aux_dict = {"config": {"function": "click_baseline"}, "metrics":{}}
+        aux_dict = {"config": {"function": "click_baseline", "repetitions": repetitions}, "metrics":{}}
         for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
             logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
             try:
-                search_results = self.search_results_processed[condition]
-                metrics_df = _click_baseline(search_results)
+                folds = self.search_session_folds[condition]
+                metrics_df = _click_baseline(folds, repetitions)
                 logger.info(metrics_df)
                 metrics_dict = {row["Metric"]: {k: v for k, v in row.items() if k != "Metric"} for row in metrics_df.to_dict(orient="records")}
                 aux_dict["metrics"][condition] = metrics_dict
@@ -699,14 +739,16 @@ class SimLLM:
         # Save to main dict with timestamp as key
         self.run_dict[get_timestamp()] = aux_dict
 
-    def run_click(self, prompt=None, instructions=None, repetitions=1):
+    def run_click(self, prompt=None, instructions=None, repetitions=1, temperature=0.7):
         logger.info(f"Running click baseline...")
-        aux_dict = {"config": {"function": "click_llm"}, "metrics":{}}
+        aux_dict = {"config": {"function": "click_llm", "repetitions": repetitions, "temperature": temperature, "prompt": prompt, "instructions": instructions}, "metrics":{}}
         for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
             logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
             try:
+                # Select search results and sessions for condition
                 search_results = self.search_results_processed[condition]
-                metrics_df = _click_llm(self.model, search_results, self.source_articles, prompt=prompt, instructions=instructions, repetitions=repetitions)
+                folds = self.search_session_folds[condition]
+                metrics_df = _click_llm(self.model, search_results=search_results, source_articles=self.source_articles, folds=folds, prompt=prompt, instructions=instructions, repetitions=repetitions, temperature=temperature)
                 logger.info(metrics_df)
                 metrics_dict = {row["Mode"]: {k: v for k, v in row.items() if k != "Mode"} for row in metrics_df.to_dict(orient="records")}
                 aux_dict["metrics"][condition] = metrics_dict
