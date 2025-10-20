@@ -47,6 +47,9 @@ def remove_duplicates(text):
     return " ".join(unique_words)
 
 def calculate_metrics(selection_dict, ref_dict):
+    """
+    Calculate BLEU for selections vs references.
+    """
     # Calcula BLEU
     bleu_scores = {}
     smoothie = SmoothingFunction().method1
@@ -74,7 +77,7 @@ def calculate_metrics(selection_dict, ref_dict):
 
 def add_means(metrics_dict: dict):
     """
-    Añade al diccionario de métricas un modo "mean" que contiene la media de todas las métricas.
+    Add to metrics_dict a "mean" mode that contains the average of all metrics.
     """
     suma = defaultdict(float)
     count = 0
@@ -100,8 +103,8 @@ def add_means(metrics_dict: dict):
 
 def save_results_csv(data, output_dir="./data_out"):
     """
-    Guarda los resultados en archivos CSV, uno por cada timestamp.
-    Cada archivo contiene las métricas para cada condición y modo.
+    Saves results in CSV files, one for each timestamp.
+    Each file contains metrics for each condition and mode.
     """
     os.makedirs(output_dir, exist_ok=True)
     for timestamp, content in data.items():

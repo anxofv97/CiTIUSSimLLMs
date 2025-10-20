@@ -348,7 +348,7 @@ def _reformulation_llm(model, source_articles, first_search_results, prompt, ins
     # Initial Query
     urls = first_search_results["article"]
 
-    # Mapping de modo → (columna, n_resultados)
+    # Mode mapping (column, n_results, article_mode)
     mode_column_map = {
         "name_llm_headline": ("name", None, "headline"), # All results
         "snippet_llm_headline": ("snippet", None, "headline"),
@@ -460,9 +460,9 @@ def _click_baseline(folds, repetitions=1):
                 for _ in range(repetitions):
                     y_pred = [1 if random.random() < p else 0 for p in probs]
                     acc_list.append(accuracy_score(y_true, y_pred))
-                    prec_list.append(precision_score(y_true, y_pred, zero_division=0))
-                    rec_list.append(recall_score(y_true, y_pred, zero_division=0))
-                    f1_list.append(f1_score(y_true, y_pred, zero_division=0))
+                    prec_list.append(precision_score(y_true, y_pred, zero_division=1))
+                    rec_list.append(recall_score(y_true, y_pred, zero_division=1))
+                    f1_list.append(f1_score(y_true, y_pred, zero_division=1))
 
             results[name]["accuracy"].append(np.mean(acc_list))
             results[name]["precision"].append(np.mean(prec_list))
@@ -547,9 +547,9 @@ def _click_llm(model, search_results, source_articles, folds, prompt, instructio
                     logger.info(f"y_true: {group.sort_values('position')['visited'].head(n_results).tolist()}")
                     logger.info(f"y_pred: {y_pred}")
                     results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
-                    results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=0))
-                    results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=0))
-                    results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=0))
+                    results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=1))
+                    results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=1))
+                    results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=1))
 
     # Promediar resultados y crear DataFrame
     summary = []
@@ -564,10 +564,248 @@ def _click_llm(model, search_results, source_articles, folds, prompt, instructio
 
     metrics_df = pd.DataFrame(summary, columns=["Mode", "Accuracy", "Precision", "Recall", "F1 Score"])
     return metrics_df
+
 ############################
 ######### Stopping #########
 ############################
 
+def _stopping_grid_search_full(search_results, grid_search=[1,2,5,10]):
+    """
+    Run a grid search over different stopping thresholds.
+
+    search_results: DataFrame with search results including 'position' and 'visited' columns.
+    grid_search: List of thresholds to evaluate.
+    """
+    search_results = search_results.copy()
+    search_results['visited'] = search_results['visited'].astype(int)
+    search_results["created_at_search"] = pd.to_datetime(search_results["created_at_search"])
+
+    results = {threshold: {"accuracy": [], "precision": [], "recall": [], "f1": []} 
+            for threshold in grid_search}
+
+    # Iterate over users instead of sessions (to accumulate clicks across searches)
+    for user_id, user_group in search_results.groupby("user_id"):
+        # Order by search time and position within each search
+        user_group = user_group.sort_values(["created_at_search", "position"])
+        y_true = user_group["visited"].tolist()
+        
+        for threshold in grid_search:
+            y_pred = []
+            clicks = 0
+            for _, row in user_group.iterrows():
+                if clicks >= threshold:
+                    # Once the threshold is reached for this user, all subsequent predictions are 0
+                    y_pred.append(0)
+                else:
+                    # Before reaching the threshold, we predict according to the real value (simulating stopping only when a click has been made)
+                    if row["visited"] == 1:
+                        clicks += 1
+                    y_pred.append(row["visited"])
+            logger.info(f"User {user_id} - Threshold {threshold}: y_true: {y_true}, y_pred: {y_pred}")
+            # Calcular métricas para este usuario y threshold
+            results[threshold]["accuracy"].append(accuracy_score(y_true, y_pred))
+            results[threshold]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=1))
+            results[threshold]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=1))
+            results[threshold]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=1))
+
+    # Mean results and create DataFrame
+    summary = []
+    for threshold in grid_search:
+        summary.append([
+            threshold,
+            np.mean(results[threshold]["accuracy"]),
+            np.mean(results[threshold]["precision"]),
+            np.mean(results[threshold]["recall"]),
+            np.mean(results[threshold]["f1"])
+        ])
+
+    metrics_df = pd.DataFrame(summary, columns=["Threshold", "Accuracy", "Precision", "Recall", "F1 Score"])
+    return metrics_df
+
+def _stopping_grid_search(search_results, grid_search=[1,2,5,10]):
+    """
+    A version of stopping that applies the threshold per search (session).
+    For each search (grouped by user_id and created_at_search), it counts clicks up to the threshold, and once it is reached, it marks subsequent results within that search as 0.
+    The counter resets for the next search by the same user.
+    """
+    search_results = search_results.copy()
+    search_results['visited'] = search_results['visited'].astype(int)
+    search_results["created_at_search"] = pd.to_datetime(search_results["created_at_search"])
+
+    results = {threshold: {"accuracy": [], "precision": [], "recall": [], "f1": []}
+               for threshold in grid_search}
+
+    # Iterate over users and, within each user, over searches identified by session_id
+    for user_id, user_group in search_results.groupby("user_id"):
+        user_group = user_group.sort_values(["created_at_search", "position"])
+        user_group = user_group.copy()
+        user_group["session_id"] = user_group["user_id"].astype(str) + "_" + user_group["created_at_search"].astype(str)
+
+        # Concatenated list of true values for all user searches (ordered)
+        y_true = user_group["visited"].tolist()
+
+        # Get searches (session_id) as ordered lists by position
+        searches = [g.sort_values("position") for _, g in user_group.groupby("session_id", sort=True)]
+
+        for threshold in grid_search:
+            y_pred = []
+            # Iterate over each search separately and reset clicks at the start of each search
+            for search in searches:
+                clicks = 0
+                for _, row in search.iterrows():
+                    if clicks >= threshold:
+                        y_pred.append(0)
+                    else:
+                        if int(row["visited"]) == 1:
+                            clicks += 1
+                        y_pred.append(int(row["visited"]))
+            logger.info(f"User {user_id} - Threshold {threshold}: y_true: {y_true}, y_pred: {y_pred}")
+            results[threshold]["accuracy"].append(accuracy_score(y_true, y_pred))
+            results[threshold]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=1))
+            results[threshold]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=1))
+            results[threshold]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=1))
+
+    # Mean results and create DataFrame
+    summary = []
+    for threshold in grid_search:
+        summary.append([
+            threshold,
+            np.mean(results[threshold]["accuracy"]),
+            np.mean(results[threshold]["precision"]),
+            np.mean(results[threshold]["recall"]),
+            np.mean(results[threshold]["f1"])
+        ])
+
+    metrics_df = pd.DataFrame(summary, columns=["Threshold", "Accuracy", "Precision", "Recall", "F1 Score"])
+    return metrics_df
+
+def _stopping_llm(search_results, source_articles, model, prompt, instructions=None, repetitions=1, temperature=0.7):
+    """
+    LLM-based stopping prediction (sin folds).
+
+    Para cada sesión (user_id + created_at_search) se construye el prompt (última query + líneas SERP),
+    se pregunta al LLM por una posición de parada (entero). Se generan y_pred poniendo a 0 todos los
+    clicks después de la posición indicada. Se calcula accuracy/precision/recall/f1 por sesión y se
+    promedian por repetición y sesión.
+    """
+    search_results = search_results.copy()
+    source_articles = source_articles.copy()
+    logger.info("Running LLM stopping (per-search)...")
+    # Prepare text fields
+    search_results["snippet"] = search_results["name"] + '\n' + search_results["snippet"]
+    source_articles["full_text"] = source_articles["headline"] + '\n' + source_articles["full_text"]
+    source_articles["first_para"] = source_articles["headline"] + '\n' + source_articles["first_para"]
+
+    mode_column_map = {
+        "name_llm_headline": ("name", None, "headline"), # All results
+        "snippet_llm_headline": ("snippet", None, "headline"),
+        "name_llm_first_para": ("name", None, "first_para"),
+        "snippet_llm_first_para": ("snippet", None, "first_para"),
+        "name_llm_full_text": ("name", None, "full_text"),
+        "snippet_llm_full_text": ("snippet", None, "full_text")
+    }
+
+    results = {mode: {"accuracy": [], "precision": [], "recall": [], "f1": []}
+               for mode in mode_column_map.keys()}
+
+    # Ensure types and session id
+    search_results['visited'] = search_results['visited'].astype(int)
+    search_results["created_at_search"] = pd.to_datetime(search_results["created_at_search"])
+    search_results["session_id"] = search_results["user_id"].astype(str) + "_" + search_results["created_at_search"].astype(str)
+
+    # Iterate over users and then over sessions (searches)
+    for user_id, user_group in search_results.groupby("user_id"):
+        try:
+            user_group = user_group.sort_values(["created_at_search", "position"])
+        except Exception:
+            logger.exception("Error sorting user group, skipping user")
+            continue
+
+        # Get searches (session_id) as ordered lists by position
+        searches = [g.sort_values("position") for _, g in user_group.groupby("session_id", sort=True)]
+
+        # For each search (session) run the LLM repetitions and record metrics
+        for search in searches:
+            try:
+                y_true = search["visited"].astype(int).tolist()
+                url = search["article"].iloc[0] if "article" in search.columns else search.get("url", "").iloc[0]
+                last_query = search["query"].iloc[0] if "query" in search.columns else ""
+            except Exception:
+                logger.exception("Error preparing search/session, skipping")
+                continue
+
+            for mode, (col, n, article_mode) in mode_column_map.items():
+                try:
+                    article_row = source_articles.loc[source_articles["url"] == url]
+
+                    article_text = article_row.iloc[0][article_mode]
+                    subset = search[col].dropna().astype(str)
+                    if n:
+                        subset = subset.head(n)
+                    entries = subset.tolist()
+                    line = "\n".join([f"[{i+1}] {txt}" for i, txt in enumerate(entries)])
+
+                    # Call LLM repetitions times
+                    for _ in range(repetitions):
+                        full_prompt = prompt.replace("<PLACEHOLDER_WEB_DATA>", article_text) \
+                                            .replace("<PLACEHOLDER_LAST_QUERY>", str(last_query)) \
+                                            .replace("<PLACEHOLDER_SERP_DATA>", line)
+                        logger.debug(f"Full prompt (user {user_id}, session {search['session_id'].iloc[0]}, mode {mode}): {full_prompt}")
+                        try:
+                            response = model.run_prompt(prompt=full_prompt, instructions=instructions, temperature=temperature)[1]
+                            logger.debug(f"LLM response: {response}")
+                            resp_str = str(response).strip()
+                            # try direct int first, else extract first integer found
+                            try:
+                                k = int(resp_str)
+                            except Exception:
+                                import re
+                                m = re.search(r'(-?\d+)', resp_str)
+                                if m:
+                                    k = int(m.group(1))
+                                else:
+                                    raise ValueError("No integer found in response")
+                        except Exception:
+                            logger.exception(f"Error parsing response \"{response}\", setting k=0")
+                            k = 0
+
+                        # normalize k
+                        if k < 0:
+                            k = 0
+                        if k > len(y_true):
+                            k = len(y_true)
+
+                        # Build y_pred: keep real clicks up to k (positions 0..k-1), zeros afterwards
+                        y_pred = [int(v) if idx < k else 0 for idx, v in enumerate(y_true)]
+                        logger.info(f"Session k: {k} y_true: {y_true}, y_pred: {y_pred}")
+                        results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
+                        results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=1))
+                        results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=1))
+                        results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=1))
+
+                except Exception:
+                    logger.exception(f"Stopping LLM failed for user {user_id}, session {search['session_id'].iloc[0] if 'session_id' in search else 'unknown'}, mode {mode}")
+                    # in case of failure, record neutral/default metrics (all zeros prediction)
+                    for _ in range(repetitions):
+                        y_pred = [0] * len(y_true)
+                        results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
+                        results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=1))
+                        results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=1))
+                        results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=1))
+
+    # Mean results and create DataFrame
+    summary = []
+    for mode in mode_column_map.keys():
+        summary.append([
+            mode,
+            np.mean(results[mode]["accuracy"]) if results[mode]["accuracy"] else 0.0,
+            np.mean(results[mode]["precision"]) if results[mode]["precision"] else 0.0,
+            np.mean(results[mode]["recall"]) if results[mode]["recall"] else 0.0,
+            np.mean(results[mode]["f1"]) if results[mode]["f1"] else 0.0
+        ])
+
+    metrics_df = pd.DataFrame(summary, columns=["Mode", "Accuracy", "Precision", "Recall", "F1 Score"])
+    return metrics_df
 
 class SimLLM:
     """
@@ -740,7 +978,7 @@ class SimLLM:
         self.run_dict[get_timestamp()] = aux_dict
 
     def run_click(self, prompt=None, instructions=None, repetitions=1, temperature=0.7):
-        logger.info(f"Running click baseline...")
+        logger.info(f"Running click LLM...")
         aux_dict = {"config": {"function": "click_llm", "repetitions": repetitions, "temperature": temperature, "prompt": prompt, "instructions": instructions}, "metrics":{}}
         for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
             logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
@@ -754,6 +992,63 @@ class SimLLM:
                 aux_dict["metrics"][condition] = metrics_dict
             except Exception:
                 logger.exception("Click LLM run failed")
+        # Save to main dict with timestamp as key
+        self.run_dict[get_timestamp()] = aux_dict
+
+    def run_stopping_grid_search_full(self, grid_search=[1,2,5,10]):
+        logger.info(f"Running stopping grid search full...")
+        aux_dict = {"config": {"function": "stopping_grid_search_full", "grid_search": grid_search}, "metrics":{}}
+        for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
+            logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
+            try:
+                # Select search results and sessions for condition
+                search_results = self.search_results_processed[condition]
+                metrics_df = _stopping_grid_search_full(search_results, grid_search)
+                logger.info(metrics_df)
+                metrics_dict = {row["Threshold"]: {k: v for k, v in row.items() if k != "Threshold"} for row in metrics_df.to_dict(orient="records")}
+                logger.info(metrics_dict)
+                aux_dict["metrics"][condition] = metrics_dict
+
+            except Exception:
+                logger.exception("Stopping grid search run failed")
+        # Save to main dict with timestamp as key
+        self.run_dict[get_timestamp()] = aux_dict
+    
+    def run_stopping_grid_search(self, grid_search=[1,2,5,10]):
+        logger.info(f"Running stopping grid search...")
+        aux_dict = {"config": {"function": "stopping_grid_search", "grid_search": grid_search}, "metrics":{}}
+        for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
+            logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
+            try:
+                # Select search results and sessions for condition
+                search_results = self.search_results_processed[condition]
+                metrics_df = _stopping_grid_search(search_results, grid_search)
+                logger.info(metrics_df)
+                metrics_dict = {row["Threshold"]: {k: v for k, v in row.items() if k != "Threshold"} for row in metrics_df.to_dict(orient="records")}
+                logger.info(metrics_dict)
+                aux_dict["metrics"][condition] = metrics_dict
+
+            except Exception:
+                logger.exception("Stopping grid search run failed")
+        # Save to main dict with timestamp as key
+        self.run_dict[get_timestamp()] = aux_dict
+
+    def run_stopping(self, prompt=None, instructions=None, repetitions=1, temperature=0.7):
+        logger.info(f"Running stopping LLM...")
+        aux_dict = {"config": {"function": "stopping_llm", "prompt": prompt, "instructions": instructions, "repetitions": repetitions, "temperature": temperature}, "metrics":{}}
+        for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
+            logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
+            try:
+                # Select search results and sessions for condition
+                search_results = self.search_results_processed[condition]
+                # pass model to function
+                metrics_df = _stopping_llm(search_results, self.source_articles, self.model, prompt, instructions, repetitions, temperature)
+                logger.info(metrics_df)
+                metrics_dict = {row["Mode"]: {k: v for k, v in row.items() if k != "Mode"} for row in metrics_df.to_dict(orient="records")}
+                aux_dict["metrics"][condition] = metrics_dict
+
+            except Exception:
+                logger.exception("Stopping LLM run failed")
         # Save to main dict with timestamp as key
         self.run_dict[get_timestamp()] = aux_dict
 
