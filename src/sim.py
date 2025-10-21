@@ -775,8 +775,24 @@ def _stopping_llm(search_results, source_articles, model, prompt, instructions=N
                         if k > len(y_true):
                             k = len(y_true)
 
-                        # Build y_pred: keep real clicks up to k (positions 0..k-1), zeros afterwards
-                        y_pred = [int(v) if idx < k else 0 for idx, v in enumerate(y_true)]
+                        # Build y_pred: LLM predicts number of clicks k
+                        # If the total true clicks <= k, keep y_true
+                        # Otherwise keep only the first k clicks in y_true
+                        total_clicks = sum(int(v) for v in y_true)
+                        if total_clicks <= k:
+                            y_pred = [int(v) for v in y_true]
+                        else:
+                            clicks_seen = 0
+                            y_pred = []
+                            for v in y_true:
+                                if int(v) == 1:
+                                    if clicks_seen < k:
+                                        y_pred.append(1)
+                                        clicks_seen += 1
+                                    else:
+                                        y_pred.append(0)
+                                else:
+                                    y_pred.append(0)
                         logger.info(f"Session k: {k} y_true: {y_true}, y_pred: {y_pred}")
                         results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
                         results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=1))

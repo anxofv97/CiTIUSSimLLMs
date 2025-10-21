@@ -50,6 +50,6 @@ if __name__=="__main__":
     #simllm.run_click(prompt=click_prompt, instructions=click_instructions, repetitions=2, temperature=0.1)
     #simllm.run_click(prompt=click_prompt_person, instructions=click_instructions, repetitions=5, temperature=0.1)
 
-    simllm.run_stopping(prompt=stopping_prompt, instructions=stopping_instructions, repetitions=1, temperature=0.1)
+    simllm.run_stopping(prompt=stopping_prompt, instructions=stopping_instructions, repetitions=10, temperature=0.1)
 
     simllm.save_results(output_file="./data_out/click_no_boost.json", metrics_csv=True)
