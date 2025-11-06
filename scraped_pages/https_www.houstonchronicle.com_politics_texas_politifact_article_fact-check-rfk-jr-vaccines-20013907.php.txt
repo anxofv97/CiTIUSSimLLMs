@@ -1,0 +1,33 @@
+The claim:In picking Robert F. Kennedy Jr. to lead the U.S. Department of Health and Human Services, President-elect Donald Trump is elevating a small but growing segment of the population that distrusts vaccines and spreads or follows misinformation about them.
+Kennedy has an ally in U.S. Sen. Ron Johnson, R-Wis., a skeptic of COVID-19 vaccines who has promoted vaccine falsehoods. Johnson said on X that he "could not be happier" about Trump tapping Kennedy, and said he hopes to work "very closely" with him on exploring issues like vaccine efficacy.
+Asked on WISN Upfront Nov. 17, 2024, about his praise for Kennedy and false claims about vaccines causing autism, Johnson said he wants to look at "uncorrupted" science when determining vaccine safety and that people "need to have the courage to ask what is causing this explosion" in autism and chronic illness.
+Advertisement
+Article continues below this ad
+In fact, Johnson said, "There’s never been a placebo-controlled study on childhood vaccines. Not one."
+PolitiFact ruling: False. Medical experts say the evidence Johnson's office provided takes a narrow view of what a placebo is. But even by that definition, there have been studies of childhood vaccines that were placebo-controlled.
+Discussion
+Asked for evidence of his claim, a spokesperson for Johnson sent a tweet from Aaron Siri, an attorney advising Kennedy. Siri shared a chart from the vaccine-skeptical group Informed Consent Action Network showing 17 vaccines that they allege were not licensed by the U.S. Food and Drug Administration "based on a long-term placebo-controlled trial," including vaccines for whooping cough; measles, mumps and rubella; HPV; COVID-19 and influenza.
+Johnson’s office also shared an interview Kennedy did on The Joe Rogan Experience in which he recalled an exchange with Dr. Anthony Fauci, former director of the National Institute of Allergy and Infectious Diseases. Kennedy claimed he asked Fauci to present him with evidence that vaccines recommended for Americans had been tested in a placebo-controlled study, and that Fauci could not.
+Advertisement
+Article continues below this ad
+Placebo-controlled trials are considered the gold standard for testing the safety and efficacy of a new vaccine, according to experts from the World Health Organization. The placebo exists to mimic the experience of getting the vaccine so the people receiving it don’t know which group they’re in.
+Some groups that are skeptical of vaccine safety take issue with the definition of a placebo. Dr. Paul Offit, a physician and director of the Vaccine Education Center at Children’s Hospital of Philadelphia, wrote July 1, 2023, on Substack that the Informed Consent Action Network argues that the only true placebos are water and saltwater, "which isn’t true."
+"Indeed, a wide range of placebos have been used in vaccine trials," Offit wrote. "These placebos might contain buffers, stabilizing agents, emulsifying agents, or adjuvants, like aluminum salts. They might contain sodium citrate, sodium phosphate, sucrose or polysorbate-80 ... all meet the FDA criteria for a placebo."
+Still, even using that narrower definition of a placebo — that it’s a simple saltwater solution — Johnson is wrong.
+Here are a selection of childhood vaccines that went through placebo-controlled trials where the placebo used was a saline solution:
+Advertisement
+Article continues below this ad
+-
+A rotavirus vaccine tested in South African infants and toddlers, as well as adults, between 2016 and 2017
+-
+Four live measles vaccines tested in Israeli children in the 1960s
+-
+A human papillomavirus vaccine tested in adolescent boys and girls between 2003 and 2004 in 10 countries across North America, Latin America, Europe and Asia
+Where else might these claims come from that vaccines haven’t undergone a placebo-controlled trial?
+In some situations, the "comparator group" may receive a previously approved vaccine that targets the same disease to determine whether a new vaccine performs better (or performs the same, and is cheaper to make).
+If a vaccine against a disease already exists and is working, it’s unethical to deprive children of it just to conduct a study, said Dr. William Moss, executive director of the International Vaccine Access Center at the Johns Hopkins Bloomberg School of Public Health said. Doing so would put them unknowingly at risk of contracting and getting sick from that disease.
+In those cases, Moss said, the vaccine given to the comparator group would be a licensed and approved vaccine that "would have gone through all the hurdles it takes to get to that."
+Advertisement
+Article continues below this ad
+Johnson’s claim didn’t get into these details. He simply said there has been "not one" placebo-controlled study on childhood vaccines. And he’s wrong on that.
+Claims like these have "the air of being scientific," Moss said. "My sense is that this is an approach used by, say, RFK Jr., on calling for transparency in the data and more rigorous assessment of vaccines. Those are good things. I don’t think anyone would argue against that. They’re able to kind of twist it as a way to actually undermine vaccines, or at least induce skepticism."

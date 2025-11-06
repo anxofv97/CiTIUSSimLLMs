@@ -1,4 +1,4 @@
-from typing import Tuple
+from typing import Tuple, List, Optional
 import re
 import torch
 import logging
@@ -11,32 +11,37 @@ from openai_harmony import (
     SystemContent,
     DeveloperContent
 )
-from transformers import AutoModelForCausalLM, AutoTokenizer, pipeline, BitsAndBytesConfig
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 logger = logging.getLogger(__name__)
 
 class LazyLLM:
     """
-    Class to encapsulate LLM using lazy loading (only loaded when needed).
-    Models:
-        - gpt: openai/gpt-oss-20b
-        - qwen3: Qwen/Qwen3-4B-Instruct-2507
+    Clase simple para usar un LLM con carga perezosa.
+    Solo acepta:
+      - prompt: el texto del usuario
+      - instructions: instrucciones de sistema (opcional)
+
+    Soporta dos modelos (seleccionados por `model_name`):
+      - "gpt": usa openai/gpt-oss-20b y el encoding de Harmony
+      - "qwen3": usa Qwen/Qwen3-4B-Instruct-2507
     """
-    def __init__(self, model_name: str = "gpt", device: str = None):
-        """
-        Init class but don't load model yet
-        
-        Args:
-            model_name (str): HuggingFace model name
-            device (str, optional): 'cpu' or 'cuda'.
-        """
+    def __init__(self, model_name: str = "gpt", device: Optional[str] = None):
         self.model_name = model_name
         self.device = device if device else ("cuda" if torch.cuda.is_available() else "cpu")
         self.model = None
         self.tokenizer = None
+        self.encoding = None  # solo para gpt
+
+        # Historias de conversación
+        self._gpt_history: List[Message] = []
+        self._qwen_history: List[dict] = []
+
+        # Mantener instrucciones del sistema persistentes (opcional)
+        self._system_instructions: Optional[str] = None
 
     def _initialize_model(self):
-        """Loads tokenizer and model in memory"""
+        """Carga tokenizer y modelo en memoria"""
         if self.model_name == "gpt":
             model_name_hf = "openai/gpt-oss-20b"
             print(f"Loading model {model_name_hf} in {self.device}...")
@@ -48,46 +53,97 @@ class LazyLLM:
             self.tokenizer = AutoTokenizer.from_pretrained(model_name_hf)
             self.model = AutoModelForCausalLM.from_pretrained(
                 model_name_hf,
-                torch_dtype=torch.float16,      # Use FP16 to reduce memory usage
+                torch_dtype=torch.float16,
                 device_map="auto",
                 offload_folder="offload_dir",
                 offload_state_dict=True
             )
 
-    def run_prompt(self, prompt: str, instructions: str = None, max_new_tokens: int = 1024, temperature=0.7) -> Tuple[str, str]:
+    def reset_conversation(self, instructions: Optional[str] = None):
         """
-        Get model response for a given prompt and instructions. Response will be in the form:
-        <|channel|>analysis<|message|>ANALYSIS_TEXT<|end|><|start|>assistant<|channel|>final<|message|>TEXT<|return|>
+        Reinicia/establece el estado de la conversación.
+
+        Args:
+            instructions: texto de instrucciones del sistema (opcional)
         """
-        # Init model if not already
-        if self.model is None or self.tokenizer is None:
-            self._initialize_model()
-        
+        self._system_instructions = instructions
+        self._gpt_history = []
+        self._qwen_history = []
+
         if self.model_name == "gpt":
-            # Build conversation. Reasoning effort can be selected SystemContent.new().with_reasoning_effort(ReasoningEffort.HIGH)
-            if instructions is None or instructions == "":
-                convo = Conversation.from_messages([
-                    Message.from_role_and_content(Role.SYSTEM, SystemContent.new()),
-                    Message.from_role_and_content(Role.USER, prompt)
-                ])
-            else:
-                convo = Conversation.from_messages([
-                    Message.from_role_and_content(Role.SYSTEM, SystemContent.new()),
+            # Añadimos SystemContent base. Si hay instrucciones, las agregamos como DeveloperContent
+            self._gpt_history.append(Message.from_role_and_content(Role.SYSTEM, SystemContent.new()))
+            if instructions:
+                self._gpt_history.append(
                     Message.from_role_and_content(
                         Role.DEVELOPER,
                         DeveloperContent.new().with_instructions(instructions)
-                    ),
-                    Message.from_role_and_content(Role.USER, prompt)
-                ])
+                    )
+                )
+        else:
+            # qwen3: añade instrucciones del sistema si las hay
+            if instructions:
+                self._qwen_history.append({"role": "system", "content": instructions})
 
-            # Render conversation
+    def run_prompt(
+        self,
+        prompt: str,
+        instructions: Optional[str] = None,
+        max_new_tokens: int = 1024,
+        temperature: float = 0.7,
+        keep_history: bool = False
+    ) -> Tuple[str, str]:
+        """
+        Envía un prompt al modelo.
+
+        Args:
+            prompt: prompt del usuario
+            instructions: instrucciones del sistema (opcional) — si se pasa y no hay historia persistente, se usarán
+            max_new_tokens: longitud máxima de generación
+            temperature: temperatura de muestreo
+            keep_history: si True, la respuesta se añade al historial interno
+
+        Returns:
+            (raw_full_response, final_message_text)
+        """
+        # Cargar modelo si no está cargado
+        if self.model is None or self.tokenizer is None:
+            self._initialize_model()
+
+        if self.model_name == "gpt":
+            # Si queremos mantener historial y aún no hay historial inicial, inicializarlo usando
+            # las instrucciones persistentes o las instrucciones pasadas en esta llamada.
+            if keep_history and len(self._gpt_history) == 0:
+                # preferir instrucciones persistentes; si no, usar las instrucciones de esta llamada
+                self.reset_conversation(instructions=self._system_instructions or instructions)
+
+            # Construir conversación efímera o desde el historial
+            if not keep_history:
+                if not instructions:
+                    convo = Conversation.from_messages([
+                        Message.from_role_and_content(Role.SYSTEM, SystemContent.new()),
+                        Message.from_role_and_content(Role.USER, prompt)
+                    ])
+                else:
+                    convo = Conversation.from_messages([
+                        Message.from_role_and_content(Role.SYSTEM, SystemContent.new()),
+                        Message.from_role_and_content(
+                            Role.DEVELOPER,
+                            DeveloperContent.new().with_instructions(instructions)
+                        ),
+                        Message.from_role_and_content(Role.USER, prompt)
+                    ])
+            else:
+                # Añadir mensaje del usuario al historial y reconstruir
+                self._gpt_history.append(Message.from_role_and_content(Role.USER, prompt))
+                convo = Conversation.from_messages(self._gpt_history)
+
+            # Renderizar conversación usando el encoding Harmony
             prefill_ids = self.encoding.render_conversation_for_completion(convo, Role.ASSISTANT)
-            stop_token_ids = self.encoding.stop_tokens_for_assistant_actions()   # Stop tokens <|call|>, <|return|>
+            stop_token_ids = self.encoding.stop_tokens_for_assistant_actions()
 
-            # Adapt to using torch tensors
             input_ids = torch.tensor([prefill_ids], dtype=torch.long, device=self.model.device)
 
-            # Generate
             outputs = self.model.generate(
                 input_ids=input_ids,
                 max_new_tokens=max_new_tokens,
@@ -95,36 +151,62 @@ class LazyLLM:
                 temperature=temperature,
                 do_sample=False,
             )
-            # Decode output
+
             generated_ids = outputs[0]
             response = self.tokenizer.decode(generated_ids, skip_special_tokens=False)
 
-            # Extract final message only
+            # Extraer el mensaje final del asistente
             match = re.search(r"<\|channel\|>final<\|message\|>(.*?)(<\|return\|>|$)", response, re.DOTALL)
             if match:
                 final_message = match.group(1).strip()
-                final_message = re.sub(r'\s+', ' ', final_message)  # Replace multiple spaces/newlines with single space
+                final_message = re.sub(r'\s+', ' ', final_message)
             else:
                 final_message = ""
-                logger.error("Final messsage not found in model response.")
+                logger.error("Final message not found in model response.")
             logger.debug(f"Model response: {response}")
+
+            # Añadir la respuesta al historial si corresponde
+            if keep_history:
+                try:
+                    self._gpt_history.append(Message.from_role_and_content(Role.ASSISTANT, final_message))
+                except Exception:
+                    logger.debug("Failed to append assistant message to gpt history (unexpected Message API).")
+
             return response, final_message
-        elif self.model_name == "qwen3":
-            messages = [
-                {"role": "system", "content": instructions},
-                {"role": "user", "content": prompt},
-            ]
-            # Create prompt with chat template
+
+        elif self.model_name == "qwen3":  # qwen3
+            # Preparar mensajes (efímero o persistente)
+            if keep_history:
+                # no mutamos la historia si se quiere sólo un override temporal:
+                if instructions:
+                    # construir una copia temporal de la historia donde garantizamos
+                    # que el system override está en primera posición
+                    non_system = [m for m in self._qwen_history if m.get("role") != "system"]
+                    temp_messages = [{"role": "system", "content": instructions}] + non_system
+                    temp_messages.append({"role": "user", "content": prompt})
+                    messages = temp_messages
+                    # además, si quieres conservar la llamada en historial, añadimos user+assistant luego
+                    self._qwen_history.append({"role": "user", "content": prompt})
+                else:
+                    # comportamiento normal: usar la historia como está
+                    self._qwen_history.append({"role": "user", "content": prompt})
+                    messages = list(self._qwen_history)
+            else:
+                msgs = []
+                if instructions:
+                    msgs.append({"role": "system", "content": instructions})
+                msgs.append({"role": "user", "content": prompt})
+                messages = msgs
+
             chat_prompt = self.tokenizer.apply_chat_template(
                 messages,
                 tokenize=False,
                 add_generation_prompt=True
             )
             logger.debug(f"Chat prompt: {chat_prompt}")
-            # Tokenize inputs
+
             inputs = self.tokenizer(chat_prompt, return_tensors="pt").to(self.model.device)
 
-            # Generate answer
             outputs = self.model.generate(
                 **inputs,
                 max_new_tokens=max_new_tokens,
@@ -133,7 +215,13 @@ class LazyLLM:
                 top_p=0.9
             )
 
-            # Decode answer
-            generated_text = self.tokenizer.decode(outputs[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+            start_idx = inputs["input_ids"].shape[1]
+            generated_text = self.tokenizer.decode(outputs[0][start_idx:], skip_special_tokens=True)
             logger.debug(f"Generated text: {generated_text}")
+
+            if keep_history:
+                self._qwen_history.append({"role": "assistant", "content": generated_text})
+
             return chat_prompt + generated_text, generated_text
+        else:
+            raise ValueError(f"Unsupported model name: {self.model_name}")

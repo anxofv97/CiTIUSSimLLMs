@@ -1,0 +1,4 @@
+Web Intent
+A TweetÂ Web IntentÂ makes it easy for your site visitors to compose and post a Tweet to their audience from a link on your webpage. Sites may configure Tweet text and hashtags, pass a URL, and identify Twitter accounts related to the page.
+Web Intent URL
+https://twitter.com/intent/tweet

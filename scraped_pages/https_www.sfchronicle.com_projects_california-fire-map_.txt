@@ -1,0 +1,552 @@
+California Fire Map & Tracker
+An interactive map of wildfires burning across California. Fire weather can also cause power outages; Check our power outage tracker to search for outages by address.
+No fires currently meet our tracking threshold
+- Active fire origin
+- Contained fire origin
+- Hot spots and perimeters
+Past Fires
+Woodley Fire
+Started: Jan. 8, 2025
+Acres burned: 30
+Containment: 100%
+Description: The fire started near North Woodley Avenue and Sepulveda Basin in Los Angeles County.
+Sunset Fire
+Started: Jan. 8, 2025
+Acres burned: 43
+Containment: 100%
+Description: The fire started on the 2300 block of Solar Drive in the Hollywood Hills in Los Angeles.
+Lidia Fire
+Started: Jan. 8, 2025
+Acres burned: 395
+Containment: 100%
+Description: The fire sparked near the 5700 Block of Soledad Canyon Road in Acton.
+Archer Fire
+Started: Jan. 10, 2025
+Acres burned: 19
+Containment: 100%
+Description: There were mandatory evacuation orders for a fire in the area of Granada Hills in the San Fernando Valley that changed to warnings.
+Hurst Fire
+Started: Jan. 7, 2025
+Acres burned: 771
+Containment: 100%
+Description: The fire sparked the evening of Jan. 7 near Diamond Road in Sylmar. Evacuation orders and warnings have been issued.
+Kenneth Fire
+Started: Jan. 9, 2025
+Acres burned: 1,052
+Containment: 100%
+Description: The fire started on Victory Boulevard west of Gilmore Street in West Hills.
+Lilac Fire
+Started: Jan. 21, 2025
+Acres burned: 85
+Containment: 100%
+Damage: Four structures damaged
+Description: The fire is located near Old Highway 395 and Lilac Road in San Diego County. All evacuation orders have been cancelled.
+Laguna Fire
+Started: Jan. 23, 2025
+Acres burned: 83
+Containment: 100%
+Description: The fire started at Laguna Rd and Lewis Rd, Camarillo, and immediately prompted evacuations.
+Border 2 Fire
+Started: Jan. 23, 2025
+Acres burned: 6,625
+Containment: 100%
+Description: The fire began burning west of Doghouse Junction in Otay Mountain. Some evacuation orders and warnings have been issued.
+Palisades Fire
+Started: Jan. 7, 2025
+Acres burned: 23,448
+Containment: 100%
+Injuries: At least 4 confirmed injuries
+Deaths: 12 deaths
+Damage: More than 6,831 structures destroyed, more than 973 damaged
+Description: Firefighters continue establishing and improving direct control lines and the public is reminded to stay vigilant on current fire conditions. Residents are being allowed back into some areas.
+Eaton Fire
+Started: Jan. 7, 2025
+Acres burned: 14,021
+Containment: 100%
+Injuries: Nine people injured
+Deaths: 17 deaths
+Damage: At least 9,413 structures destroyed and 1,074 damaged
+Description: Mop up operations continued throughout the perimeter of the fire and repopulation efforts have been completed. The fire began near Altadena Drive and Midwick Drive in the area of Altadena and Pasadena
+Hughes Fire
+Started: Jan. 22, 2025
+Acres burned: 10,425
+Containment: 100%
+Description: This fire started at Lake Huges Road near Castaic Lake. A few evacuation warnings remain, but rain has helped the situation.
+Reef Fire
+Started: April 25, 2025
+Acres burned: 346
+Containment: 100%
+Description: The fire started near Highway 33, north of Pyramid Hills Road in Reef City.
+Springs Fire
+Started: May 6, 2025
+Acres burned: 1,817
+Containment: 100%
+Description: The fire started on the intersection of Avenue 56 and Road 272.
+Acres Fire
+Started: May 14, 2025
+Acres burned: 632
+Containment: 100%
+Description: The fire started on Road 602 and Madera Canal.
+Creek Fire
+Started: May 15, 2025
+Acres burned: 66
+Containment: 100%
+Description: The fire started on Ingram Creek Road near Interstate-5 in Westley.
+Nella Fire
+Started: May 17, 2025
+Acres burned: 535
+Containment: 100%
+Description: The fire started near Interstate-5 and Highway 152 in Santa Nella.
+Silver Fire
+Started: March 30, 2025
+Acres burned: 1,611
+Containment: 100%
+Description: The fire began burning near Highway 6 and Silver Canyon Road, north of Bishop
+Idria Fire
+Started: May 17, 2025
+Acres burned: 330
+Containment: 100%
+Description: The fire started on New Idria Road, south of Panoche Valley Paicines.
+Phillips Fire
+Started: May 20, 2025
+Acres burned: 20
+Containment: 100%
+Description: The fire started at Camino Diablo Road and Walnut Road in Brentwood.
+Midway Fire
+Started: May 22, 2025
+Acres burned: 261
+Containment: 100%
+Description: The fire started on Patterson Pass Road and Midway Road near the Altamont.
+Democrat Fire
+Started: May 18, 2025
+Acres burned: 1,700
+Containment: 100%
+Description: The blaze began burning on Highway 178 near of Upper Richbar Picnic Area of the Sequoia National Forest.
+Run Fire
+Started: May 26, 2025
+Acres burned: 421
+Containment: 100%
+Description: The blaze is burning at Roads 607 and 29 in Raymond.
+Cherry Fire
+Started: May 26, 2025
+Acres burned: 52
+Containment: 100%
+Description: The fire started burning at Cherry Glen Extension Road off the north side of Interstate 80 in Vacaville.
+Jaw Fire
+Started: May 19, 2025
+Acres burned: 4,327
+Containment: 100%
+Description: The fire is burning at Kelso Valley and Jawbone Canyon roads.
+Rose Fire
+Started: June 2, 2025
+Acres burned: 1,200
+Containment: 100%
+Description: The fire is burning at South Yuba and West Rose avenues in the town of San Joaquin.
+Vista Grande Fire
+Started: June 2, 2025
+Acres burned: 62
+Containment: 100%
+Description: The blaze started at Vista Grande and Capitola Way in Fairfield.
+Inn Fire
+Started: May 22, 2025
+Acres burned: 728
+Containment: 100%
+Description: The fire started on off Highway 395 and Mono Inn Road, south of Mono City.
+Ranch Fire
+Started: June 10, 2025
+Acres burned: 4,293
+Containment: 100%
+Description: The fire started on Bowen Ranch Road and Coxey Truck Trail, south of Apple Valley.
+Fort Fire
+Started: June 4, 2025
+Acres burned: 389
+Containment: 100%
+Description: A wildfire has become a threat near the area of Digier Canyon in Lebec.
+Little Fire
+Started: June 11, 2025
+Acres burned: 592
+Containment: 100%
+Description: The fire began burning at Little Panoche and Yturriarte roads in Panoche.
+Dino Fire
+Started: June 11, 2025
+Acres burned: 266
+Containment: 100%
+Description: The blaze is burning along eastbound Highway 152 and Dinosaur Point Road near Pacheco Pass.
+Linda Fire
+Started: June 13, 2025
+Acres burned: 111
+Containment: 100%
+Description: The fire started off Estate Drive, north of Vacaville.
+Dogs Fire
+Started: June 13, 2025
+Acres burned: 4,407
+Containment: 100%
+Description: The fire started on Famosos Road and Sherwood Avenue, north of Bakersfield.
+Bitter Fire
+Started: June 14, 2025
+Acres burned: 1,651
+Containment: 100%
+Description: The fire started on Bitter Water Road cross of Bitter Water Valley Road in Shandon.
+Firestone Fire
+Started: June 12, 2025
+Acres burned: 482
+Containment: 100%
+Description: The fire ignited at Highway 198 and Firestone Avenue, west of Coalinga.
+Mission Fire
+Started: June 16, 2025
+Acres burned: 64
+Containment: 100%
+Description: The fire started on Mission Road and Andrade Road, near Sunol.
+Somersville Fire
+Started: June 18, 2025
+Acres burned: 358
+Containment: 100%
+Description: The fire started on Somersville Road in Antioch.
+Rancho Fire
+Started: June 19, 2025
+Acres burned: 157
+Containment: 100%
+Description: The fire started near Gas Point Road and Cascade Wonderland Highway, Cottonwood.
+Maria Fire
+Started: June 16, 2025
+Acres burned: 54
+Containment: 100%
+Description: Forward progress had been stopped at 6:56 PM. Crews are now being released from the scene, and the evacuation order has been lifted.
+Howe Fire
+Started: June 16, 2025
+Acres burned: 44
+Containment: 100%
+Description: The fire started on Torrey Road and E. GuiBerson Road. There is an evacuation order extending south from E. Guiberson Rd between Smith Canyon Rd. and Eureka Canyon Rd.
+Benito Fire
+Started: June 22, 2025
+Acres burned: 430
+Containment: 100%
+Description: The fire started on San Benito Ave and West Panoche Road, Mendota.
+Ranch Pl Fire
+Started: June 17, 2025
+Acres burned: 92
+Containment: 100%
+Description: Firefighters are battling a fire in the east San Jose foothills.
+Rodeo Fire
+Started: June 23, 2025
+Acres burned: 65
+Containment: 100%
+Description: The fire started southeast of Clayes Court and Stirling Drive near Rodeo.
+Bonanza Fire
+Started: June 17, 2025
+Acres burned: 181
+Containment: 100%
+Description: The fire started on Bonanza Auto Road, 3 miles east of Shingle Springs.
+Monte Fire
+Started: June 17, 2025
+Acres burned: 1,051
+Containment: 100%
+Description: The fire started on El Monte Road east of Lake Jennings Parkway.
+Dias Fire
+Started: June 25, 2025
+Acres burned: 852
+Containment: 100%
+Description: Fire burning in annual grass. Crews are battling difficult access and steep terrain.
+Saddle Fire
+Started: June 26, 2025
+Acres burned: 206
+Containment: 100%
+Description: The blaze started on Sierra Drive & Whitney Creek Road.
+Sims Fire
+Started: June 30, 2025
+Acres burned: 223
+Containment: 100%
+Description: The fire began on McAfee Road in Herlong.
+Juniper Fire
+Started: June 30, 2025
+Acres burned: 756
+Containment: 100%
+Description: The fire started near Idaleona Road and Juniper Road in unincorporated Perris.
+Bert Fire
+Started: July 8, 2025
+Acres burned: 47
+Containment: 100%
+Description: The fire started on The Old Road in Valencia.
+Horse Fire
+Started: July 2, 2025
+Acres burned: 389
+Containment: 100%
+Description: The fire began on Schell Mountain, South of Dog Creek Road.
+Bridge Fire
+Started: July 6, 2025
+Acres burned: 403
+Containment: 100%
+Description: This blaze is burning at Alderpoint River and Alderpoint roads in Alderpoint.
+Lake Fire
+Started: June 28, 2025
+Acres burned: 489
+Containment: 100%
+Description: The fire started on State Highway 173 and Cedar Springs Dam Trail near Silverwood Lake.
+Helena Fire
+Started: July 2, 2025
+Acres burned: 110
+Containment: 100%
+Description: The fire began west of East Fork Road, North of Helena.
+Wolf Fire
+Started: June 29, 2025
+Acres burned: 2,387
+Containment: 100%
+Injuries: 3 firefighters injured
+Damage: 1 structure destroyed
+Description: This fire began burning at Old Banning Idyllwild Road and Wolfskill Truck Trail.
+Max Fire
+Started: July 13, 2025
+Acres burned: 426
+Containment: 100%
+Description: The fire began burning at Big Creek and Vomac roads near Pine Flat Lake.
+Dale Fire
+Started: July 16, 2025
+Acres burned: 1,096
+Containment: 100%
+Description: The fire began burning off Lugo Road near Highway 371 in Aguanga.
+Euclid Fire
+Started: July 23, 2025
+Acres burned: 120
+Containment: 100%
+Description: As of Saturday, overnight crews were able to further grid the interior of the fire and gain more containment line.
+Boneyard Fire
+Started: July 26, 2025
+Acres burned: 227
+Containment: 100%
+Description: An evacuation center has been set up for the fire that started near Priest Coulterville Road, north of Jackass Creek Road Greeley Hill.
+Madre Fire
+Started: July 2, 2025
+Acres burned: 80,779
+Containment: 100%
+Injuries: 2 firefighters injured
+Damage: 1 structure destroyed, 1 structure damaged
+Description: The fire started near Highway 166 in New Cuyama.
+Fay Fire
+Started: July 15, 2025
+Acres burned: 648
+Containment: 100%
+Description: The fire started at Fay Ranch and Belt roads in Weldon.
+Mammoth Fire
+Started: July 25, 2025
+Acres burned: 2,533
+Containment: 100%
+Description: The fire began west of the Dry Lake fire station and Highway 139 in Tionesta.
+Marble Complex Fire
+Started: July 3, 2025
+Acres burned: 747
+Containment: 100%
+Description: The Marble Complex includes smaller blazes, the Jacket Fire and Summit Fire.
+Medicine Fire
+Started: July 27, 2025
+Acres burned: 263
+Containment: 100%
+Injuries: 3 firefighters injured
+Description: The fire started on Rifle Range Road, north of Refuse Road, in Covelo.
+Lake Fire
+Started: Aug. 3, 2025
+Acres burned: 401
+Containment: 100%
+Injuries: 1 firefighter injured
+Damage: 5 structures damaged, 6 destroyed
+Description: The fire began burning at Nacimiento Lake Drive and Oak Street, south of Borax Lake.
+Panoche Fire
+Started: Aug. 7, 2025
+Acres burned: 422
+Containment: 100%
+Injuries: 2 civilian injuries
+Description: The fire — which started on Panoche Road, south of Payne Creek in Llanada — has injured at least two people.
+Mountain Fire
+Started: Aug. 11, 2025
+Acres burned: 980
+Containment: 100%
+Description: The fire began burning off 46 N 16 Road near Tulelake.
+Canyon Fire
+Started: Aug. 7, 2025
+Acres burned: 5,370
+Containment: 100%
+Damage: 7 structures destroyed
+Description: The fire, which is burning with a rapid rate of spread, started north of Highway 126 and east of the Los Angeles County line. Evacuation orders have been issued.
+Green Fire
+Started: July 4, 2025
+Acres burned: 19,022
+Containment: 100%
+Description: The fire started north of the Pit River arm of Shasta Lake.
+King Fire
+Started: Aug. 14, 2025
+Acres burned: 591
+Containment: 100%
+Description: The fire sparked in the early morning east of I-5 at Smokey Bear Road,
+Hawk Fire
+Started: Aug. 14, 2025
+Acres burned: 481
+Containment: 100%
+Description: The fire started at Treman Drive and Elisa Road in Acton.
+Crow Fire
+Started: Aug. 21, 2025
+Acres burned: 500
+Containment: 100%
+Description: The fire is burning on the Marine Corps Base - Camp Pendleton.
+Rosa Fire
+Started: Aug. 4, 2025
+Acres burned: 1,671
+Containment: 100%
+Damage: 2 structures destroyed
+Description: The fire that started at Highway 74 and Mountain Center Community poses an immediate threat to life and evacuation orders are in place.
+Parks Fire
+Started: Aug. 22, 2025
+Acres burned: 118
+Containment: 100%
+Description: The fire started on Dougherty Road and Fall Creek Road near Camp Parks.
+R-3 Fire
+Started: Aug. 24, 2025
+Acres burned: 500
+Containment: 100%
+Description: The fire started near Sand Canyon and Belfast Road.
+Lake Fire
+Started: Aug. 27, 2025
+Acres burned: 396
+Containment: 100%
+Description: The fire began burning west of Clear Lake Reservoir.
+Little Fire
+Started: Aug. 22, 2025
+Acres burned: 2,506
+Containment: 100%
+Description: The blaze began near Highway 178, Southwest of Lake Isabella.
+18-1 Fire
+Started: Sept. 2, 2025
+Acres burned: 463
+Containment: 100%
+Description: The fire sparked near Buchanan Hollow Road & Baxter Road.
+1-4 Fire
+Started: Sept. 2, 2025
+Acres burned: 4,451
+Containment: 100%
+Description: Evacuation orders issued after wildfire starts on Dutchman Creek Road in Raymond.
+Hornitos 1-2 Fire
+Started: Sept. 2, 2025
+Acres burned: 390
+Containment: 100%
+Description: The blaze is burning at Exchequer Dam and Hornitos roads.
+Coyote Fire
+Started: Aug. 20, 2025
+Acres burned: 624
+Containment: 100%
+Description: The fire began burning at Coyoteville Lane and Cedar Creek Road in Somerset.
+Marmon Fire
+Started: Sept. 2, 2025
+Acres burned: 1,034
+Containment: 100%
+Description: The wildfire's cause is under investigation.
+Pickett Fire
+Started: Aug. 21, 2025
+Acres burned: 6,819
+Containment: 100%
+Damage: 5 structures destroyed
+Description: The fire started on Pickett Road near Calistoga. Evacuation orders have been issued.
+2-2 Fire
+Started: Sept. 2, 2025
+Acres burned: 3,463
+Containment: 100%
+Description: The 2-2 Fire burning in Calaveras and Stanislaus counties grew to over 3,400 acres in the first operational period.
+Gold Fire
+Started: Aug. 4, 2025
+Acres burned: 1,036
+Containment: 100%
+Description: The fire that started north of Big Bear Lake has immediate threat to lives and evacuations have been ordered.
+6-5 Fire
+Started: Sept. 2, 2025
+Acres burned: 7,037
+Containment: 100%
+Description: The fire, part of the TCU September Lightning Complex, is burning north of Don Pedro Overlook Trail and Old Pedro Road near Red Hills.
+TCU September Lightning Complex
+Started: Sept. 2, 2025
+Acres burned: 13,869
+Containment: 100%
+Injuries: 1 firefighter injured
+Damage: 7 structures damaged, 95 destroyed
+Description: The blaze started at Highway 4 and Dutton Road, west of Copperopolis.
+2-8 Fire
+Started: Sept. 2, 2025
+Acres burned: 1,340
+Containment: 100%
+Description: The fire sparked south of Copper Cove, near Copperopolis.
+Swift Complex
+Started: Sept. 2, 2025
+Acres burned: 644
+Containment: 100%
+Description: The fires are burning north of Mule Creek.
+Salt 14-2 Fire
+Started: Sept. 2, 2025
+Acres burned: 25,580
+Containment: 100%
+Description: The fire began burning on Jacalitos Creek Road in Coalinga.
+6-2 Fire
+Started: Sept. 2, 2025
+Acres burned: 1,025
+Containment: 100%
+Description: Wildfire started East of Old Don Pedro Road, Don Pedro Reservoir.
+2-7 Fire
+Started: Sept. 2, 2025
+Acres burned: 621
+Containment: 100%
+Description: Lightning-sparked wildfire, part of the TCU September Lightning Complex, began by Milton and Sonora roads, east of Eugene.
+Pyrite Fire
+Started: Sept. 5, 2025
+Acres burned: 551
+Containment: 100%
+Description: The fire started on Pyrite Street and Granite Hill Drive in Jurupa Valley.
+Pippo Fire
+Started: Sept. 20, 2025
+Acres burned: 12
+Containment: 100%
+Description: The fire started near Cantelow Road, north of Vacaville.
+Root Fire
+Started: Sept. 1, 2025
+Acres burned: 729
+Containment: 100%
+Description: The fire began burning at Forest Road 25 and Castle Creek Road, 3 miles west of Castella.
+Gifford Fire
+Started: Aug. 1, 2025
+Acres burned: 131,614
+Containment: 100%
+Injuries: 3 civilian injuries, 15 firefighters injured
+Damage: 5 structures destroyed
+Description: The fire started near Highway 166, northeast of Santa Maria. It has spread to both sides of the highway and has forced mass evacuations.
+Garnet Fire
+Started: Aug. 24, 2025
+Acres burned: 60,263
+Containment: 100%
+Description: The fire began burning south of Rodgers Ridge near Lakeshore.
+Log Fire
+Started: Aug. 26, 2025
+Acres burned: 1,170
+Containment: 100%
+Description: This fire started at Salt Log Creek, northwest of English Peak, in Sawyers Bar.
+Blue Fire
+Started: Aug. 26, 2025
+Acres burned: 3,713
+Containment: 100%
+Description: The fire started near Blue Mountain, 9 miles east of Happy Camp.
+Dillon Fire
+Started: Aug. 25, 2025
+Acres burned: 11,929
+Containment: 100%
+Description: Evacuation warnings issued after blaze starts 10 miles north of Somes Bar.
+Recent Wildfire News
+About this data
+Methodology
+Fires are labeled when they are larger than 500 acres, cause damage to property, or when people are injured or killed as a result of the fire.
+Fire Perimeters
+Fire perimeters are based on geographic data from the National Interagency Fire Center, updated once an hour. This map displays all current wildfire fire perimeters available through NIFC that have not been 100% contained. Perimeters do not include prescribed or incident complex fires. Perimeters are not available for every incident.
+Fire perimeters for incidents before June 18, 2021 are based on infrared and thermal imaging from NASA's MODIS and VIIRS-I products.
+The perimeters are intended to provide an idea of the scope and extent of the fires with the most current data possible. They are an approximation and do not include all areas affected by fire, nor do they indicate with certainty an area was affected. Agencies use this data to help identify fires and their hot spots. But because of the distance of the satellites, the nature of the measurements and obfuscation by smoke, the resolution is coarse and not 100 percent accurate.
+Hot Spots
+Hot spots are locations identified by satellite analysts from the National Oceanic and Atmospheric Administration (NOAA).
+The hot spots are an approximation and do not include all areas affected by fire, nor do they indicate with certainty an area was affected. Agencies use this same data to help identify fires and their hot spots. But because of the distance of the satellites, the nature of the measurements and obfuscation by smoke, the resolution is coarse and not 100% accurate.
+NOAA's Hazard Mapping System Fire and Smoke Product (HMS) is based on locations of fires and significant smoke plumes detected by meteorological satellites. Hot spots are updated between 5 a.m. and 7 a.m. every 30 minutes, and otherwise as time permits. Hot spots should be considered points with no radius or resolution. The current map may contain hot spots up to 48 hours old.
+National Weather Service Risk Layers
+Fire risk data come from National Weather Service and are updated once every hour. We display the following alerts on our map: Red Flag Warnings, Fire Weather Watches, High Wind Warnings and Wind Advisories.
+Evacuation Zones
+Evacuation zones are based on latest updates issued by CalFire, and will be updated every 30 minutes. Please check with your local agency to confirm evacuation status.
+Credits
+Design and development by Evan Wagstaff. Powered by the Hearst Newspapers DevHub.Originally published on May 31, 2019

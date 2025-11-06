@@ -106,6 +106,24 @@ def save_results_csv(data, output_dir="./data_out"):
     Saves results in CSV files, one for each timestamp.
     Each file contains metrics for each condition and mode.
     """
+    # Dump metrics_train into a separate CSV per timestamp if present
+    os.makedirs(output_dir, exist_ok=True)
+    for timestamp, content in data.items():
+        metrics_train = content.get("metrics_train", {})
+        if not metrics_train:
+            continue
+        rows = []
+        for condition, modes in metrics_train.items():
+            for mode, values in modes.items():
+                if isinstance(values, dict):
+                    row = {"timestamp": timestamp, "condition": condition, "mode": mode}
+                    row.update(values)
+                    rows.append(row)
+        if rows:
+            df = pd.DataFrame(rows)
+            safe_timestamp = timestamp.replace(":", "-").replace(" ", "_")
+            csv_path = os.path.join(output_dir, f"results_{safe_timestamp}_train.csv")
+            df.to_csv(csv_path, index=False)
     os.makedirs(output_dir, exist_ok=True)
     for timestamp, content in data.items():
         metrics = content.get("metrics", {})
@@ -122,3 +140,38 @@ def save_results_csv(data, output_dir="./data_out"):
             safe_timestamp = timestamp.replace(":", "-").replace(" ", "_")
             csv_path = os.path.join(output_dir, f"results_{safe_timestamp}.csv")
             df.to_csv(csv_path, index=False)
+
+def last_click_position(vec):
+    if not vec:
+        return 0
+    for i in range(len(vec) - 1, -1, -1):
+        try:
+            if int(vec[i]) == 1:
+                return i + 1
+        except Exception:
+            continue
+    return 0
+
+def _preds_to_pairs_for_json(preds):
+    """
+    Convert preds = { mode: {"y_true": [...], "y_pred": [...]} } into
+    { mode: [[y_pred_i, y_true_i], ...] }.
+    Each pair is represented as a list [y_pred, y_true] so it's JSON-friendly.
+    If one side is missing for an instance, it will be None.
+    """
+    from itertools import zip_longest
+    converted = {}
+    if not preds:
+        return converted
+    for mode, data in preds.items():
+        if not isinstance(data, dict):
+            converted[mode] = []
+            continue
+        y_trues = data.get("y_true", [])
+        y_preds = data.get("y_pred", [])
+        pairs = []
+        for yp, yt in zip_longest(y_preds, y_trues, fillvalue=None):
+            # keep original lists (lists of ints) as elements; represent pair as [y_pred, y_true]
+            pairs.append([yp, yt])
+        converted[mode] = pairs
+    return converted

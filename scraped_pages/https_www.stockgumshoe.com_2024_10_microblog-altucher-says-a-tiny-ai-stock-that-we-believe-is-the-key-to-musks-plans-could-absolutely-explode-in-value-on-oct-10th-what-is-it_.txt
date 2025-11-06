@@ -1,0 +1,31 @@
+James Altucher says, “A tiny AI stock that we believe is the key to Musk’s plans could absolutely explode in value on Oct 10th.”
+“This Thursday, October 10th, Elon Musk will take the stage at Tesla’s investor event in Burbank, CA....
+And what he reveals could be the biggest step forward for our country since the invention of the internet.
+Musk himself recently tweeted, “This will be one for the history books.”
+During his presentation, he could unveil an entirely new type of AI.
+The most POWERFUL AI mankind has ever seen.”
+What is the tiny AI stock that James Altucher is talking about?
+This is a discussion topic or guest posting submitted by a Stock Gumshoe reader. The content has not been edited or reviewed by Stock Gumshoe, and any opinions expressed are those of the author alone.
+James Altucher, Ray Blanco, and Jim Ricards are the trio that comprises Paradigm Press “MASTERMIND GROUP”. Ray Blanco takes the lead on this teaser, pitching a tiny AI company that has partnered with Tesla, and has a market cap just 0.63% that of Tesla. This tiny company has a “critical AI capability for Tesla data”.
+This small AI company is patent protected, and licenses intellectual property and sells components to Tesla. The technology makes sure data can move quickly in and out of processing. What is the name of this AI company that has partnered with Tesla?
+Any ideas?
+ChatGPT thinks it’s Credo Tech(CRDO).
+One of the hints in last night’s (Oct 6, 2024) pitch was that the “tiny company’s” market cap is around $4 billion. CRDO’s current market cap is about $5.4 billion. So I wouldn’t bet on CRDO being the current Musk partner.
+That being said, I did purchase CRDO back on June 7, suspecting it was the answer to the Altucher video pitch for Apple’s AiPhone partner.
+https://www.stockgumshoe.com/reviews/paradigm-mastermind-group/answers-altuchers-secret-aiphone-supplier/
+Yes....I believe it is Credo Technology because the web presentation stated that the Chairman formerly worked for Intel and HP and the CEO was involved with Texas Instruments.
+I caught a glimpse of one of the reveal documents and I thought I saw a image that looked almost like the Credo Hi-wire AEC.. I thought it was Credo as well.. may be wrong...
+https://investors.credosemi.com/news-releases/news-release-details/credo-introduces-new-hiwire-shift-aecs-support-400g-q112-0
+I already bought credo, but if it’s something else I would like to know and buy it too.
+CRDO is primarily a data center hardware play, who make active electric cables (think Apple Lightning cables but smarten up the cable so not only can it tell if its plugged in upside down, it also can identify parallel data bits that are running a little slow, and resynchronize so that the whole parallel data word is sent on time), and fiber-optic cables, both used to connect circuit boatds to each other in data centers, as well as PCI Bus cards used in large workstations., and transceivers for Ethernet and WiFi
+Tying this back to Tesla’s Model R is a tad tenuous. GM Cruise debuted a van with no steering wheel at the Super Bowl in Phoenix, and they do a superior job of running sensors to detect people and objects the van must not hit. All the AI in the world is useless for a robotaxi if it’s blind and does not know its location.
+IF the company Blanco was teasing, is CRDO, the elements Tesla would actually buy are likely the PCIe cards and/or the WiFi chips. That’s not quite mission critical stuff, compared to what Tesla is lacking in sensors.
+If I had time to research this I’d look for radar and lidar companies with a $4B market cap.
+I read an article where James bought into a tiny stock and the name was STM. Could it be that stock? Please reply
+So where are Lugo, Ray Blanco, Altucher and all the other touts who were going to make me a millionaire
+after listening to Musk’s Robotaxi Presentation? Haven’t seen an article from any one of them this a.m.
+The stock was going to skyrocker this morning!!
+Not sure if CRDO was the pick, but there were SEC filings of form 4’s on October 11, 2024 from three CRDO insiders who sold a little over 8 million dollars worth of CRDO stock that day. So I guess there were at least a couple people who made millions on October 11th in CRDO stock!
+?
+Did CRDO emerge as the recommended pick by Blanco?
+Did anyone figure out which company it was?

@@ -1,0 +1,8 @@
+US wildfire, smoke map: Track latest wildfires, red flag warnings across the US
+Track the latest wildfire and smoke information with data that is updated hourly based upon input from several incident and intelligence sources.
+Wildfire (WFIGS)
+New Wildfire - Past 24 hours
+Source: The Wildland Fire Interagency Geospatial Service(WFIGS), Canadian Interagency Forest Fire Centre (CIFFC), NOAA Office of Satellite and Product Operations
+Smoke description
+Descriptive text narrative for smoke/dust observed in satelite imagery
+SMOKE: CONUS/Canada - No significant ares of smoke could be seen via satellite imagery this morning.
