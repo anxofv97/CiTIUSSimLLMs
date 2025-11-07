@@ -156,8 +156,6 @@ if __name__=="__main__":
         "<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>\n\n"
     )
 
-    
-
     # Instrucciones click
     agent_click_instructions = (
         "Actúa como un usuario humano que sólo usa la información provista en los prompts "
@@ -226,7 +224,7 @@ if __name__=="__main__":
         instructions=agent_click_instructions,
         stop_prompt=agent_stop_prompt_human,
         stop_instructions=agent_stop_instructions,
-        repetitions=10,
+        repetitions=15,
         temperature=0.7
     )
-    simllm.save_results(output_file="./data_out/agent_no_boost.json", metrics_csv=True)"""
+    simllm.save_results(output_file="./data_out/agent_no_boost_human.json", metrics_csv=True)"""

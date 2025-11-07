@@ -670,9 +670,6 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
     a sensible short default is constructed.
     - click prompts only check 'CLICK' / 'NO CLICK'.
     - stop_prompt (follow-up) only checks 'STOP' / 'CONTINUE'.
-    Placeholders supported (will be replaced):
-      <PLACEHOLDER_WEB_DATA>, <PLACEHOLDER_LAST_QUERY>, <PLACEHOLDER_SERP_DATA>,
-      <PLACEHOLDER_CLICKED_PAGE>, <PLACEHOLDER_CLICKED_PAGES>, <CLICKED_PAGES>
     """
     search_results = search_results.copy()
     search_results = _prepare_search_results(search_results)
@@ -691,9 +688,6 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
         t = t.replace("<PLACEHOLDER_SERP_DATA>", serp_entry or "")
         t = t.replace("<PLACEHOLDER_CLICKED_PAGES>", clicked_text or "")
         return t
-
-    # Default short prompt template if prompt_next is not provided
-    default_short_template = "<PLACEHOLDER_CLICKED_PAGES>\n<PLACEHOLDER_SERP_DATA>\nResponde estrictamente: 'CLICK' o 'NO CLICK'."
 
     for i, fold in enumerate(folds.values()):
         logger.info(f"Fold {i+1}/{len(folds)}: Test sessions: {len(fold['test_sessions'])}")
@@ -739,9 +733,9 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
 
                         # choose template: position 1 uses prompt_first, others use prompt_next/default
                         if idx == 0:
-                            click_template = prompt_first or default_short_template
+                            click_template = prompt_first
                         else:
-                            click_template = prompt_next or default_short_template
+                            click_template = prompt_next
 
                         click_prompt_filled = fill_template(click_template, article_text, last_query, serp_entry, clicked_pages_text)
 
@@ -764,24 +758,25 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
                             try:
                                 clicked_url = group.sort_values("position").iloc[idx]["article"]
                                 clicked_text = read_scraped_text_for_url(clicked_url) or ""
-                                # append clicked page text (could be limited/truncated if necessary)
-                                clicked_pages_text += "\n" + clicked_text
+                                # append clicked page entry (serp_entry) followed by the scraped text.
+                                clicked_pages_text += f"\n{serp_entry}\n{clicked_text}"
                             except Exception:
                                 logger.exception("Failed to read clicked page text for session %s pos %s", session_id, pos)
 
-                            # if there's a stop_prompt defined, ask the model whether to STOP/CONTINUE
-                            if stop_prompt:
-                                stop_prompt_filled = fill_template(stop_prompt, article_text, last_query, serp_entry, clicked_pages_text)
-                                logger.info(f"Stop prompt (session={session_id} pos={pos} mode={mode}):\n{stop_prompt_filled}")
-                                try:
-                                    stop_resp = model.run_prompt(prompt=stop_prompt_filled, instructions=stop_instructions, temperature=temperature)[1]
-                                except Exception:
-                                    logger.exception("Model.run_prompt failed for stop decision; treating as CONTINUE")
-                                    stop_resp = "CONTINUE"
-                                stop_resp_up = (stop_resp or "").strip().upper()
-                                # Decide stop if "STOP" present and "CONTINUE" not present
-                                if ("STOP" in stop_resp_up) and ("CONTINUE" not in stop_resp_up):
-                                    stop_decision = True
+                        # if there's a stop_prompt defined, ask the model whether to STOP/CONTINUE
+                        if stop_prompt:
+                            stop_prompt_filled = fill_template(stop_prompt, article_text, last_query, serp_entry, clicked_pages_text)
+                            logger.info(f"Stop prompt (session={session_id} pos={pos} mode={mode}):\n{stop_prompt_filled}")
+                            try:
+                                stop_resp = model.run_prompt(prompt=stop_prompt_filled, instructions=stop_instructions, temperature=temperature)[1]
+                            except Exception:
+                                logger.exception("Model.run_prompt failed for stop decision; treating as CONTINUE")
+                                stop_resp = "CONTINUE"
+                            logger.info(f"Agent response (session={session_id} pos={pos} mode={mode}): {stop_resp}")
+                            stop_resp_up = (stop_resp or "").strip().upper()
+                            # Decide stop if "STOP" present and "CONTINUE" not present
+                            if ("STOP" in stop_resp_up) and ("CONTINUE" not in stop_resp_up):
+                                stop_decision = True
 
                         if stop_decision:
                             # If agent decided to stop, we don't consider further positions for this session
