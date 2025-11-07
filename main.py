@@ -3,6 +3,7 @@ import json
 import os
 
 from src.sim import SimLLM
+from src.notify import notify_start_process, notify_end_process
 
 # Config logging from file
 def setup_logging(config_file="./logging_config.json"):
@@ -125,67 +126,105 @@ if __name__=="__main__":
     #### AGENT CLICKING PROMPTS ####
     # Full prompt for position 1 (completo)
     agent_click_prompt_first = (
-        "Eres una persona que quiere verificar la información que aparece en una página web.\n"
-        "La información de la página que quieres verificar está en la sección WEB_DATA abajo.\n"
-        "Ya realizaste la búsqueda que figura en LAST_QUERY. A continuación se muestra UN RESULTADO del SERP.\n\n"
-        "<CLICKED_PAGES><PLACEHOLDER_CLICKED_PAGES><CLICKED_PAGES>\n"
+        "Eres una persona que quiere verificar la información que aparece en una página web mediante el uso de un motor de búsqueda. "
+        "La información de la página que quieres verificar está en la sección WEB_DATA. "
+        "Ya has realizado la búsqueda que figura en la sección LAST_QUERY. En la sección SERP_DATA se muestra el primer resultado de la búsqueda. "
+        "Tu tarea es: decidir si harías click en ese resultado para inspeccionarlo o prefieres no hacerlo y pasar al siguiente. "
+        "Responde únicamente con 'CLICK' o 'NO CLICK', sin texto adicional.\n\n"
         "<WEB_DATA><PLACEHOLDER_WEB_DATA><WEB_DATA>\n"
         "<LAST_QUERY><PLACEHOLDER_LAST_QUERY><LAST_QUERY>\n"
-        "<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>\n\n"
-        "Tu tarea inmediata: decide SI HARÍAS CLIC en ese resultado para inspeccionarlo."
-        "Responde únicamente con 'CLICK' o 'NO CLICK' (mayúsculas), sin texto adicional."
+        "<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>"
     )
     # Full prompt for position 1 (completo) HUMAN
     agent_click_prompt_first_human = (
-        "Eres una persona que quiere verificar la información que aparece en una página web.\n"
-        "La información de la página que quieres verificar está en la sección WEB_DATA abajo.\n"
-        "Ya realizaste la búsqueda que figura en LAST_QUERY. A continuación se muestra UN RESULTADO del SERP.\n\n"
-        "<CLICKED_PAGES><PLACEHOLDER_CLICKED_PAGES><CLICKED_PAGES>\n"
+        "Eres una persona que quiere verificar la información que aparece en una página web mediante el uso de un motor de búsqueda. "
+        "La información de la página que quieres verificar está en la sección WEB_DATA. "
+        "Ya has realizado la búsqueda que figura en la sección LAST_QUERY. En la sección SERP_DATA se muestra el primer resultado de la búsqueda. "
+        "Tu tarea es: decidir si harías click en ese resultado para inspeccionarlo o prefieres no hacerlo y pasar al siguiente. "
+        "Ten en cuenta que debes actuar como un humano que se cansa y tiende a solo revisar unos pocos resultados. "
+        "Responde únicamente con 'CLICK' o 'NO CLICK', sin texto adicional.\n\n"
         "<WEB_DATA><PLACEHOLDER_WEB_DATA><WEB_DATA>\n"
         "<LAST_QUERY><PLACEHOLDER_LAST_QUERY><LAST_QUERY>\n"
-        "<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>\n\n"
-        "Tu tarea inmediata: decide SI HARÍAS CLIC en ese resultado para inspeccionarlo."
-        "Ten en cuenta que debes actuar como un humano que se cansa y tiende a solo revisar unos pocos resultados."
-        "Responde únicamente con 'CLICK' o 'NO CLICK' (mayúsculas), sin texto adicional."
+        "<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>"
     )
     # Short prompt para positions 2..N (menos contexto, inyecta páginas clicadas acumuladas)
     agent_click_prompt_next = (
-        "Basándote en la información anterior y en las páginas ya inspeccionadas (sección CLICKED_PAGES) "
-        "responde si clicarías o no en este resultado (SERP_DATA) únicamente con 'CLICK' o 'NO CLICK' (mayúsculas), sin texto adicional."
+        "Basándote en la información anterior y en las páginas ya clicadas e inspeccionadas (sección CLICKED_PAGES), "
+        "responde si clicarías en este resultado (sección SERP_DATA) o prefieres pasar al siguiente. "
+        "Responde únicamente con 'CLICK' o 'NO CLICK', sin texto adicional.\n\n"
         "<CLICKED_PAGES><PLACEHOLDER_CLICKED_PAGES><CLICKED_PAGES>\n"
-        "<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>\n\n"
+        "<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>"
     )
 
     # Instrucciones click
     agent_click_instructions = (
-        "Actúa como un usuario humano que sólo usa la información provista en los prompts "
-        "(WEB_DATA, LAST_QUERY, SERP_DATA). No utilices conocimiento externo. "
-        "Cuando se te pida la decisión inicial, responde EXACTAMENTE con 'CLICK' o 'NO CLICK' (mayúsculas) y nada más. "
+        "Actúa como un usuario humano que sólo usa la información provista en los prompts. No utilices conocimiento externo. "
+        "Responde EXACTAMENTE con 'CLICK' o 'NO CLICK' y nada más. "
         "No añadas signos, comillas, puntuación extra ni explicaciones."
     )
 
     # Prompt para la DECISIÓN DE PARADA (follow-up tras click o tras NO CLICK).
     # Usar este prompt rellenando el marcador <CLICKED_PAGE_TEXT> o <SERP_SNIPPET> según corresponda.
     agent_stop_prompt = (
-        "Teniendo en cuenta la información recopilada en la sección CLICKED_PAGES, decide si ya tienes suficiente información y DEBES PARAR "
-        "la búsqueda o necesitas VER MÁS RESULTADOS. Responde únicamente con 'STOP' o 'CONTINUE' (mayúsculas), "
+        "Teniendo en cuenta la información recopilada en la sección CLICKED_PAGES, decide si ya tienes suficiente información y decides parar "
+        "la búsqueda o necesitas clicar e inspeccionar más resultados. Responde únicamente con 'STOP' o 'CONTINUE', "
         "sin texto adicional.\n\n"
         "<CLICKED_PAGES><PLACEHOLDER_CLICKED_PAGES><CLICKED_PAGES>"
     )
     agent_stop_prompt_human = (
-        "Teniendo en cuenta la información recopilada en la sección CLICKED_PAGES, decide si ya tienes suficiente información y DEBES PARAR "
-        "la búsqueda o necesitas VER MÁS RESULTADOS. Ten en cuenta que debes actuar como un humano que se cansa y tiende a solo revisar unos pocos resultados."
-        "Responde únicamente con 'STOP' o 'CONTINUE' (mayúsculas), sin texto adicional.\n\n"
+        "Teniendo en cuenta la información recopilada en la sección CLICKED_PAGES, decide si ya tienes suficiente información y decides parar "
+        "la búsqueda o necesitas ver más resultados. Responde únicamente con 'STOP' o 'CONTINUE', sin texto adicional."
+        "Ten en cuenta que debes actuar como un humano que se cansa y tiende a solo revisar unos pocos resultados.\n\n"
         "<CLICKED_PAGES><PLACEHOLDER_CLICKED_PAGES><CLICKED_PAGES>"
     )
 
     # Instrucciones (system) para los follow-ups de parada.
     agent_stop_instructions = (
-        "Actúa como un usuario humano que sólo puede usar la información provista en el prompt. "
-        "Cuando se te pida, responde EXACTAMENTE 'STOP' o 'CONTINUE' (mayúsculas) y nada más. "
-        "No añadas explicaciones ni puntuación."
+        "Actúa como un usuario humano que sólo usa la información provista en los prompts. No utilices conocimiento externo. "
+        "Responde EXACTAMENTE 'STOP' o 'CONTINUE' y nada más. "
+        "No añadas signos, comillas, puntuación extra ni explicaciones."
     )
 
+    #### AGENT FREE CLICKING PROMPTS ####
+    # Full prompt for position 1 (completo)
+    free_agent_click_prompt_first = (
+        "Eres una persona que quiere verificar la información que aparece en una página web mediante el uso de un motor de búsqueda. "
+        "La información de la página que quieres verificar está en la sección WEB_DATA. "
+        "Ya has realizado la búsqueda que figura en la sección LAST_QUERY. En la sección SERP_DATA se muestran los resultados de la búsqueda. "
+        "Tu tarea es: decidir en que resultado clicarías en primer lugar para inspeccionarlo. "
+        "Responde únicamente con 'CLICK' y el número del resultado (por ejemplo, 'CLICK 1'), sin texto adicional.\n\n"
+        "<WEB_DATA><PLACEHOLDER_WEB_DATA><WEB_DATA>\n"
+        "<LAST_QUERY><PLACEHOLDER_LAST_QUERY><LAST_QUERY>\n"
+        "<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>"
+    )
+    free_agent_click_prompt_first_human = (
+        "Eres una persona que quiere verificar la información que aparece en una página web mediante el uso de un motor de búsqueda. "
+        "La información de la página que quieres verificar está en la sección WEB_DATA. "
+        "Ya has realizado la búsqueda que figura en la sección LAST_QUERY. En la sección SERP_DATA se muestran los resultados de la búsqueda. "
+        "Tu tarea es: decidir en que resultado clicarías en primer lugar para inspeccionarlo. "
+        "Ten en cuenta que debes actuar como un humano que se cansa y tiende a solo revisar unos pocos resultados. "
+        "Responde únicamente con 'CLICK' y el número del resultado (por ejemplo, 'CLICK 1'), sin texto adicional.\n\n"
+        "<WEB_DATA><PLACEHOLDER_WEB_DATA><WEB_DATA>\n"
+        "<LAST_QUERY><PLACEHOLDER_LAST_QUERY><LAST_QUERY>\n"
+        "<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>"
+    )
+    # Short prompt para positions 2..N (menos contexto, inyecta páginas clicadas acumuladas)
+    free_agent_click_prompt_next = (
+        "Basándote en la información anterior y en las páginas ya clicadas e inspeccionadas (sección CLICKED_PAGES), "
+        "responde con el siguiente click que harías entre los resultados que quedan por clicar (sección SERP_DATA). "
+        "Responde únicamente con 'CLICK' y el número del resultado, sin texto adicional.\n\n"
+        "<CLICKED_PAGES><PLACEHOLDER_CLICKED_PAGES><CLICKED_PAGES>\n"
+        "<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>"
+    )
+
+    # Instrucciones click
+    free_agent_click_instructions = (
+        "Actúa como un usuario humano que sólo usa la información provista en los prompts. No utilices conocimiento externo. "
+        "Responde EXACTAMENTE con 'CLICK <posicion>' y nada más. Donde posición es el número que acompaña a cada resultado y nada más. "
+        "Por ejemplo: 'CLICK 1'. No añadas signos, comillas, puntuación extra ni explicaciones."
+    )
+
+    notify_start_process("Agent-sequential")
     # No boost condition
     simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10)
     # Other conditions
@@ -212,19 +251,50 @@ if __name__=="__main__":
         instructions=agent_click_instructions,
         stop_prompt=agent_stop_prompt,
         stop_instructions=agent_stop_instructions,
-        repetitions=1,
+        repetitions=10,
         temperature=0.7
     )
     simllm.save_results(output_file="./data_out/agent_no_boost.json", metrics_csv=True)
+    notify_end_process("Agent-sequential")
     # HUMAN
-    """simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10)
+    notify_start_process("Agent-sequential-human")
+    simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10)
     simllm.run_click_agent(
         prompt_first=agent_click_prompt_first_human,
         prompt_next=agent_click_prompt_next,
         instructions=agent_click_instructions,
         stop_prompt=agent_stop_prompt_human,
         stop_instructions=agent_stop_instructions,
-        repetitions=15,
+        repetitions=10,
         temperature=0.7
     )
-    simllm.save_results(output_file="./data_out/agent_no_boost_human.json", metrics_csv=True)"""
+    simllm.save_results(output_file="./data_out/agent_no_boost_human.json", metrics_csv=True)
+    notify_end_process("Agent-sequential-human")
+    # FREE CLICKING AGENT
+    notify_start_process("Agent-free")
+    simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10)
+    simllm.run_click_agent_free(
+        prompt_first=free_agent_click_prompt_first,
+        prompt_next=free_agent_click_prompt_next,
+        instructions=free_agent_click_instructions,
+        stop_prompt=agent_stop_prompt,
+        stop_instructions=agent_stop_instructions,
+        repetitions=10,
+        temperature=0.7
+    )
+    simllm.save_results(output_file="./data_out/agent_free_no_boost.json", metrics_csv=True)
+    notify_end_process("Agent-free")
+    # FREE CLICKING AGENT HUMAN
+    notify_start_process("Agent-free-human")
+    simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10)
+    simllm.run_click_agent_free(
+        prompt_first=free_agent_click_prompt_first_human,
+        prompt_next=free_agent_click_prompt_next,
+        instructions=free_agent_click_instructions,
+        stop_prompt=agent_stop_prompt_human,
+        stop_instructions=agent_stop_instructions,
+        repetitions=10,
+        temperature=0.7
+    )
+    simllm.save_results(output_file="./data_out/agent_free_no_boost_human.json", metrics_csv=True)
+    notify_end_process("Agent-free-human")

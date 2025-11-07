@@ -37,8 +37,6 @@ class LazyLLM:
         self._gpt_history: List[Message] = []
         self._qwen_history: List[dict] = []
 
-        # Mantener instrucciones del sistema persistentes (opcional)
-        self._system_instructions: Optional[str] = None
 
     def _initialize_model(self):
         """Carga tokenizer y modelo en memoria"""
@@ -66,7 +64,6 @@ class LazyLLM:
         Args:
             instructions: texto de instrucciones del sistema (opcional)
         """
-        self._system_instructions = instructions
         self._gpt_history = []
         self._qwen_history = []
 
@@ -221,7 +218,7 @@ class LazyLLM:
 
             if keep_history:
                 self._qwen_history.append({"role": "assistant", "content": generated_text})
-
+            
             return chat_prompt + generated_text, generated_text
         else:
             raise ValueError(f"Unsupported model name: {self.model_name}")

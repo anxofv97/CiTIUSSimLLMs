@@ -741,7 +741,7 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
 
                         logger.info(f"Click prompt (session={session_id} pos={pos} mode={mode}):\n{click_prompt_filled}")
                         try:
-                            response = model.run_prompt(prompt=click_prompt_filled, instructions=instructions, temperature=temperature)[1]
+                            response = model.run_prompt(prompt=click_prompt_filled, instructions=instructions, temperature=temperature, keep_history=True)[1]
                         except Exception:
                             logger.exception("Model.run_prompt failed for click decision; treating as NO CLICK")
                             response = "NO CLICK"
@@ -768,7 +768,7 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
                             stop_prompt_filled = fill_template(stop_prompt, article_text, last_query, serp_entry, clicked_pages_text)
                             logger.info(f"Stop prompt (session={session_id} pos={pos} mode={mode}):\n{stop_prompt_filled}")
                             try:
-                                stop_resp = model.run_prompt(prompt=stop_prompt_filled, instructions=stop_instructions, temperature=temperature)[1]
+                                stop_resp = model.run_prompt(prompt=stop_prompt_filled, instructions=stop_instructions, temperature=temperature, keep_history=True)[1]
                             except Exception:
                                 logger.exception("Model.run_prompt failed for stop decision; treating as CONTINUE")
                                 stop_resp = "CONTINUE"
@@ -810,7 +810,233 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
         ])
     metrics_df = pd.DataFrame(summary, columns=["Mode", "Accuracy", "Precision", "Recall", "F1 Score"])
     return metrics_df, preds
-                
+
+def _click_agent_llm_free_choice(model, search_results, source_articles, folds, prompt_first=None, prompt_next=None, instructions=None, stop_prompt=None, stop_instructions=None, repetitions=1, temperature=0.7):
+    """
+    Free-choice click-agent simulation.
+
+    Differences with `_click_agent_llm`:
+      - In each iteration we present ALL remaining results (with their original numbering).
+      - The model should respond "CLICK <number>" to indicate which result to click next.
+      - After a click, the clicked result is removed from the remaining pool (so it cannot be clicked again).
+      - After each click (or if model doesn't click) we ask stop_prompt (if provided) to decide whether to STOP or CONTINUE.
+    """
+    search_results = search_results.copy()
+    search_results = _prepare_search_results(search_results)
+
+    mode_column_map = _get_mode_column_map("click_agent")
+
+    results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []}
+               for name in mode_column_map.keys()}
+    preds = {name: {"y_true": [], "y_pred": []} for name in mode_column_map.keys()}
+
+    # Helper to fill placeholders in templates
+    def fill_template(template: str, article_text: str, last_query: str, serp_data: str, clicked_text: str):
+        t = (template or "")
+        t = t.replace("<PLACEHOLDER_WEB_DATA>", article_text or "")
+        t = t.replace("<PLACEHOLDER_LAST_QUERY>", str(last_query) or "")
+        t = t.replace("<PLACEHOLDER_SERP_DATA>", serp_data or "")
+        t = t.replace("<PLACEHOLDER_CLICKED_PAGES>", clicked_text or "")
+        return t
+
+    for i, fold in enumerate(folds.values()):
+        logger.info(f"Fold {i+1}/{len(folds)}: Test sessions: {len(fold['test_sessions'])}")
+        test_session_ids = fold["test_session_ids"]
+        test_df = search_results[search_results["session_id"].isin(test_session_ids)]
+
+        for rep in range(repetitions):
+            logger.info(f"Free-choice click-agent repetition {rep+1}/{repetitions}")
+            for session_id, group in test_df.groupby("session_id"):
+                group = group.sort_values("position")
+                url = group["article"].iloc[0]
+                last_query = group["query"].iloc[0]
+
+                for mode, (col, n, article_mode) in mode_column_map.items():
+                    article_text = _get_article_text_for_url(source_articles, url, article_mode)
+                    subset = group[col].dropna().astype(str)
+                    if n:
+                        subset = subset.head(n)
+                    # entries: list of (original_pos, text)
+                    entries = [(int(group.iloc[idx].position), txt) for idx, txt in enumerate(subset.tolist())]
+                    # If positions in group are not sequential 1..N, ensure we map properly:
+                    # Build entries from group's position column and text
+                    # Above we attempted enumerating but safer to read positions directly:
+                    entries = []
+                    tmp = subset.tolist()
+                    # Build mapping using group's sorted positions
+                    sorted_group = group.sort_values("position").head(len(tmp))
+                    for idx, (_, row) in enumerate(sorted_group.iterrows()):
+                        try:
+                            pos = int(row["position"])
+                        except Exception:
+                            pos = idx + 1
+                        txt = str(row.get(col, "")) if col in row.index else tmp[idx]
+                        entries.append((pos, txt))
+
+                    # Number of results (original)
+                    n_results = len(entries)
+                    # y_true is the ground-truth visited vector aligned to original positions 1..n_results
+                    # Build y_true as list ordered by original position ascending from the group's top-n results.
+                    # Create a mapping from original position -> visited value
+                    visited_map = {}
+                    for _, row in sorted_group.iterrows():
+                        try:
+                            p = int(row["position"])
+                        except Exception:
+                            p = None
+                        if p is not None:
+                            visited_map[p] = int(row.get("visited", 0))
+                    # Now create y_true list ordered by the sorted original positions within the head set
+                    ordered_positions = [pos for pos, _ in entries]
+                    y_true = [visited_map.get(pos, 0) for pos in ordered_positions]
+
+                    # preds vector aligned to same order (original positions)
+                    y_pred = [0] * len(ordered_positions)
+                    if n_results == 0:
+                        # nothing to do
+                        continue
+
+                    # reset conversation once per session-mode if available
+                    try:
+                        model.reset_conversation(instructions=instructions)
+                    except Exception:
+                        logger.warning("Model.reset_conversation not available or failed; continuing without explicit reset.")
+
+                    clicked_pages_text = ""
+                    stop_decision = False
+
+                    # remaining_entries holds tuples (original_pos, text)
+                    remaining_entries = entries.copy()
+
+                    # Loop: repeatedly ask the model for a CLICK among remaining entries until stop_decision or no remaining entries
+                    iteration = 0
+                    while remaining_entries and not stop_decision:
+                        iteration += 1
+                        # Build SERP_DATA string presenting remaining entries with their original numbers
+                        serp_lines = [f"[{pos}] {txt}" for pos, txt in remaining_entries]
+                        serp_data = "\n".join(serp_lines)
+
+                        # Choose which template to use: first iteration uses prompt_first, else prompt_next
+                        if iteration == 1:
+                            click_template = prompt_first
+                        else:
+                            click_template = prompt_next
+
+                        click_prompt_filled = fill_template(click_template, article_text, last_query, serp_data, clicked_pages_text)
+                        logger.info(f"Free-choice Click prompt (session={session_id} iter={iteration} mode={mode}):\n{click_prompt_filled}")
+
+                        try:
+                            response = model.run_prompt(prompt=click_prompt_filled, instructions=instructions, temperature=temperature, keep_history=True)[1]
+                        except Exception:
+                            logger.exception("Model.run_prompt failed for free-choice click decision; stopping iteration")
+                            response = ""
+
+                        resp_text = (response or "").strip().upper()
+                        logger.info(f"Agent free-choice response (session={session_id} iter={iteration} mode={mode}): {resp_text}")
+
+                        # parse a number from response; expected format: 'CLICK <number>'
+                        clicked_pos = None
+                        try:
+                            # find all integers; take the first one
+                            import re
+                            nums = re.findall(r"\d+", resp_text)
+                            if nums:
+                                clicked_pos = int(nums[0])
+                        except Exception:
+                            logger.exception("Error parsing number from free-choice response")
+
+                        if clicked_pos is None:
+                            logger.info("No valid click position parsed from response; treat as no click this iteration.")
+                            # Optionally break or ask stop; we'll query stop_prompt to decide whether to continue
+                        else:
+                            # find index in remaining_entries with that original pos
+                            matched_idx = None
+                            for idx, (pos, txt) in enumerate(remaining_entries):
+                                if pos == clicked_pos:
+                                    matched_idx = idx
+                                    break
+                            if matched_idx is None:
+                                logger.warning("Agent clicked position %s which is not in remaining entries; ignoring this click.", clicked_pos)
+                            else:
+                                # set prediction for that original position (find its index in ordered_positions)
+                                try:
+                                    idx_in_order = ordered_positions.index(clicked_pos)
+                                    y_pred[idx_in_order] = 1
+                                except ValueError:
+                                    logger.exception("Clicked position %s not found in ordered positions mapping", clicked_pos)
+                                # read clicked page text and append to clicked_pages_text
+                                try:
+                                    # find url in group with that position
+                                    row_clicked = group[group["position"] == clicked_pos]
+                                    if row_clicked.shape[0] > 0:
+                                        clicked_url = row_clicked.iloc[0]["article"]
+                                        clicked_text = read_scraped_text_for_url(clicked_url) or ""
+                                    else:
+                                        # fallback: try to infer by index in the head subset
+                                        # find original index in sorted_group
+                                        match_row = sorted_group[sorted_group["position"] == clicked_pos]
+                                        if match_row.shape[0] > 0:
+                                            clicked_url = match_row.iloc[0]["article"]
+                                            clicked_text = read_scraped_text_for_url(clicked_url) or ""
+                                        else:
+                                            clicked_text = ""
+                                    # append clicked page context
+                                    serp_entry_repr = f"[{clicked_pos}] {remaining_entries[matched_idx][1]}"
+                                    clicked_pages_text += f"\n{serp_entry_repr}\n{clicked_text}"
+                                except Exception:
+                                    logger.exception("Failed to read clicked page text for session %s pos %s", session_id, clicked_pos)
+                                # remove clicked entry from remaining_entries so it can't be clicked again
+                                try:
+                                    remaining_entries.pop(matched_idx)
+                                except Exception:
+                                    logger.exception("Failed removing clicked entry from remaining entries")
+
+                        # After the click attempt, consult stop_prompt (if provided)
+                        if stop_prompt:
+                            # For stop prompt we show the current serp_entry (we can use the last clicked serp_entry or empty)
+                            last_serp_entry = serp_lines[0] if serp_lines else ""
+                            stop_prompt_filled = fill_template(stop_prompt, article_text, last_query, last_serp_entry, clicked_pages_text)
+                            logger.info(f"Stop prompt (session={session_id} iter={iteration} mode={mode}):\n{stop_prompt_filled}")
+                            try:
+                                stop_resp = model.run_prompt(prompt=stop_prompt_filled, instructions=stop_instructions, temperature=temperature, keep_history=True)[1]
+                            except Exception:
+                                logger.exception("Model.run_prompt failed for stop decision; treating as CONTINUE")
+                                stop_resp = "CONTINUE"
+                            logger.info(f"Agent stop response (session={session_id} iter={iteration} mode={mode}): {stop_resp}")
+                            stop_resp_up = (stop_resp or "").strip().upper()
+                            if ("STOP" in stop_resp_up) and ("CONTINUE" not in stop_resp_up):
+                                stop_decision = True
+
+                    # end per-session-mode: compute metrics and append results
+                    try:
+                        results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
+                        results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=1))
+                        results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=1))
+                        results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=1))
+                    except Exception:
+                        logger.exception("Error computing metrics for session %s mode %s", session_id, mode)
+
+                    try:
+                        logger.info("Session %s mode %s - y_true: %s - y_pred: %s", session_id, mode, y_true, y_pred)
+                    except Exception:
+                        logger.exception("Failed logging session preds for session %s mode %s", session_id, mode)
+
+                    preds[mode]["y_true"].append(y_true)
+                    preds[mode]["y_pred"].append(y_pred)
+
+    # build DataFrame
+    summary = []
+    for mode in mode_column_map.keys():
+        summary.append([
+            mode,
+            np.mean(results[mode]["accuracy"]) if results[mode]["accuracy"] else 0,
+            np.mean(results[mode]["precision"]) if results[mode]["precision"] else 0,
+            np.mean(results[mode]["recall"]) if results[mode]["recall"] else 0,
+            np.mean(results[mode]["f1"]) if results[mode]["f1"] else 0
+        ])
+    metrics_df = pd.DataFrame(summary, columns=["Mode", "Accuracy", "Precision", "Recall", "F1 Score"])
+    return metrics_df, preds
+    
 
 ############################
 ######### Stopping #########
@@ -1341,6 +1567,53 @@ class SimLLM:
                 search_results = self.search_results_processed[condition]
                 folds = self.search_session_folds[condition]
                 metrics_df, preds = _click_agent_llm(self.model,
+                                        search_results=search_results,
+                                        source_articles=self.source_articles,
+                                        folds=folds,
+                                        prompt_first=prompt_first,
+                                        prompt_next=prompt_next,
+                                        instructions=instructions,
+                                        stop_prompt=stop_prompt,
+                                        stop_instructions=stop_instructions,
+                                        repetitions=repetitions,
+                                        temperature=temperature)
+                logger.info(metrics_df)
+                metrics_dict = {row["Mode"]: {k: v for k, v in row.items() if k != "Mode"} for row in metrics_df.to_dict(orient="records")}
+                aux_dict["metrics"][condition] = metrics_dict
+                # Guardamos por pares para facilitar inspeccion
+                try:
+                    aux_dict["preds"][condition] = _preds_to_pairs_for_json(preds)
+                except Exception:
+                    logger.exception("Failed converting preds for JSON storage for condition %s", condition)
+                    aux_dict["preds"][condition] = preds  # fallback: almacenar original si la conversión falla
+                try:
+                # Use clicking preds to run stopping strategy
+                    self.run_stopping(preds, condition)
+                except Exception:
+                    logger.exception("Stopping LLM run failed")
+            except Exception:
+                logger.exception("Agent Click LLM run failed")
+        # Save to main dict with timestamp as key
+        self.run_dict[get_timestamp()] = aux_dict
+
+    def run_click_agent_free(self, prompt_first=None, prompt_next=None, instructions=None, stop_prompt=None, stop_instructions=None, repetitions=1, temperature=0.7):
+        """
+        Run interactive click LLM with prompt. This will simulate how a user would interactively click. Asking the LLM to decide which click to
+        make based on the presented results. Then the website data will be injected into the context for the next step. The LLM will then
+        decide the next click based on the new context until the it decides to stop (inferring here the stopping point).
+        This method will work at session level (so, calculate the clicks and the stopping point for a given search and user).
+        """
+        logger.info(f"Running interactive click LLM...")
+        logger.info(f"Temperature: {temperature}")
+        aux_dict = {"config": {"function": "click_agent_llm", "temperature": temperature, "prompt_first": prompt_first, "prompt_next": prompt_next, "instructions": instructions, "repetitions": repetitions, "number_folds": self.number_folds}, "metrics":{}}
+        aux_dict["preds"] = {}
+        for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
+            logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
+            try:
+                # Select search results and sessions for condition
+                search_results = self.search_results_processed[condition]
+                folds = self.search_session_folds[condition]
+                metrics_df, preds = _click_agent_llm_free_choice(self.model,
                                         search_results=search_results,
                                         source_articles=self.source_articles,
                                         folds=folds,
