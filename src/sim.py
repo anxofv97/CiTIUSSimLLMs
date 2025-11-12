@@ -18,9 +18,11 @@ from pyclick.click_models.DBN import DBN
 from pyclick.click_models.DCM import DCM
 from pyclick.search_session import SearchResult, SearchSession
 
-from .aux import remove_stopwords, remove_duplicates, next_poisson, calculate_metrics, add_means, save_results_csv, last_click_position, _preds_to_pairs_for_json
+from .aux import remove_stopwords, remove_duplicates, next_poisson, calculate_metrics, add_means, save_results_csv, \
+    last_click_position, compute_click_distributions
 from .llm import LazyLLM
 from .read_scraped import read_scraped_text_for_url
+from .notify import notify_start_process, notify_end_process
 
 logger = logging.getLogger(__name__)
 
@@ -540,6 +542,7 @@ def _click_baseline(folds, repetitions=1):
 
     results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []} 
             for name in click_models.keys()}
+    preds = {name: {"y_true": [], "y_pred": []} for name in click_models.keys()}
 
     for i, fold in enumerate(folds.values()):
         train_sessions = fold["train_sessions"]
@@ -561,6 +564,9 @@ def _click_baseline(folds, repetitions=1):
                     prec_list.append(precision_score(y_true, y_pred, zero_division=1))
                     rec_list.append(recall_score(y_true, y_pred, zero_division=1))
                     f1_list.append(f1_score(y_true, y_pred, zero_division=1))
+                    # Save y_true and y_pred
+                    preds[name]["y_true"].append(y_true)
+                    preds[name]["y_pred"].append(y_pred)
 
             results[name]["accuracy"].append(np.mean(acc_list))
             results[name]["precision"].append(np.mean(prec_list))
@@ -579,7 +585,7 @@ def _click_baseline(folds, repetitions=1):
         ])
 
     metrics_df = pd.DataFrame(summary, columns=["Metric", "Accuracy", "Precision", "Recall", "F1 Score"])
-    return metrics_df
+    return metrics_df, preds
 
 def _click_llm(model, search_results, source_articles, folds, prompt, instructions, repetitions, temperature=0.7):
     """
@@ -674,7 +680,7 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
     search_results = search_results.copy()
     search_results = _prepare_search_results(search_results)
 
-    mode_column_map = _get_mode_column_map("click_agent")
+    mode_column_map = _get_mode_column_map("basic")
 
     results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []}
                for name in mode_column_map.keys()}
@@ -824,7 +830,7 @@ def _click_agent_llm_free_choice(model, search_results, source_articles, folds, 
     search_results = search_results.copy()
     search_results = _prepare_search_results(search_results)
 
-    mode_column_map = _get_mode_column_map("click_agent")
+    mode_column_map = _get_mode_column_map("basic")
 
     results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []}
                for name in mode_column_map.keys()}
@@ -1367,7 +1373,7 @@ class SimLLM:
         run_dict (dict): Diccionario para almacenar la configuración y resultados de las funciones ejecutadas.
     """
 
-    def __init__(self, llm_model_name="qwen3", condition_list=['read_all', 'multiple_queries', 'own_words', 'read_1st', 'no_boost'], save_queries=False, number_folds=10):
+    def __init__(self, llm_model_name="qwen3", condition_list=['read_all', 'multiple_queries', 'own_words', 'read_1st', 'no_boost'], save_queries=False, number_folds=10, enable_notifications=False):
         """
         Inicializa la clase SimLLM cargando los datos y configurando los atributos necesarios.
 
@@ -1391,6 +1397,7 @@ class SimLLM:
         self.search_results_processed = {}
         self.search_session_folds = {}
         self.number_folds = number_folds
+        self.enable_notifications = enable_notifications
         for condition in self.condition_list:
             # Process search results for each condition
             self.search_results_processed[condition] = _process_search_data(self.search_results, condition)
@@ -1516,10 +1523,22 @@ class SimLLM:
             logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
             try:
                 folds = self.search_session_folds[condition]
-                metrics_df = _click_baseline(folds, repetitions)
+                metrics_df, preds = _click_baseline(folds, repetitions)
                 logger.info(metrics_df)
                 metrics_dict = {row["Metric"]: {k: v for k, v in row.items() if k != "Metric"} for row in metrics_df.to_dict(orient="records")}
                 aux_dict["metrics"][condition] = metrics_dict
+                # Compute click distributions and add to metrics
+                try:
+                    click_distributions = compute_click_distributions(preds)
+                    # Save click distributions outside of "metrics" under a dedicated key
+                    aux_dict.setdefault("click_distributions", {})[condition] = click_distributions
+                except Exception:
+                    logger.exception("Failed computing click distributions from preds")
+                try:
+                # Use clicking preds to run stopping strategy
+                    self.run_stopping(preds, condition)
+                except Exception:
+                    logger.exception("Stopping LLM run failed")
             except Exception:
                 logger.exception("Click Baseline run failed")
         # Save to main dict with timestamp as key
@@ -1539,6 +1558,13 @@ class SimLLM:
                 logger.info(metrics_df)
                 metrics_dict = {row["Mode"]: {k: v for k, v in row.items() if k != "Mode"} for row in metrics_df.to_dict(orient="records")}
                 aux_dict["metrics"][condition] = metrics_dict
+                # Compute click distributions and add to metrics
+                try:
+                    click_distributions = compute_click_distributions(preds)
+                    # Save click distributions outside of "metrics" under a dedicated key
+                    aux_dict.setdefault("click_distributions", {})[condition] = click_distributions
+                except Exception:
+                    logger.exception("Failed computing click distributions from preds")
                 try:
                 # Use clicking preds to run stopping strategy
                     self.run_stopping(preds, condition)
@@ -1557,9 +1583,10 @@ class SimLLM:
         This method will work at session level (so, calculate the clicks and the stopping point for a given search and user).
         """
         logger.info(f"Running interactive click LLM...")
+        if self.enable_notifications:
+            notify_start_process("Click-agent")
         logger.info(f"Temperature: {temperature}")
         aux_dict = {"config": {"function": "click_agent_llm", "temperature": temperature, "prompt_first": prompt_first, "prompt_next": prompt_next, "instructions": instructions, "repetitions": repetitions, "number_folds": self.number_folds}, "metrics":{}}
-        aux_dict["preds"] = {}
         for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
             logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
             try:
@@ -1580,12 +1607,14 @@ class SimLLM:
                 logger.info(metrics_df)
                 metrics_dict = {row["Mode"]: {k: v for k, v in row.items() if k != "Mode"} for row in metrics_df.to_dict(orient="records")}
                 aux_dict["metrics"][condition] = metrics_dict
-                # Guardamos por pares para facilitar inspeccion
+                # Compute click distributions and add to metrics
                 try:
-                    aux_dict["preds"][condition] = _preds_to_pairs_for_json(preds)
+                    click_distributions = compute_click_distributions(preds)
+                    # Save click distributions outside of "metrics" under a dedicated key
+                    aux_dict.setdefault("click_distributions", {})[condition] = click_distributions
                 except Exception:
-                    logger.exception("Failed converting preds for JSON storage for condition %s", condition)
-                    aux_dict["preds"][condition] = preds  # fallback: almacenar original si la conversión falla
+                    logger.exception("Failed computing click distributions from preds")
+
                 try:
                 # Use clicking preds to run stopping strategy
                     self.run_stopping(preds, condition)
@@ -1595,6 +1624,8 @@ class SimLLM:
                 logger.exception("Agent Click LLM run failed")
         # Save to main dict with timestamp as key
         self.run_dict[get_timestamp()] = aux_dict
+        if self.enable_notifications:
+            notify_end_process("Click-agent", extra_info=aux_dict["metrics"])
 
     def run_click_agent_free(self, prompt_first=None, prompt_next=None, instructions=None, stop_prompt=None, stop_instructions=None, repetitions=1, temperature=0.7):
         """
@@ -1604,8 +1635,12 @@ class SimLLM:
         This method will work at session level (so, calculate the clicks and the stopping point for a given search and user).
         """
         logger.info(f"Running interactive click LLM...")
+        if self.enable_notifications:
+            notify_start_process("Click-agent-free")
         logger.info(f"Temperature: {temperature}")
-        aux_dict = {"config": {"function": "click_agent_llm", "temperature": temperature, "prompt_first": prompt_first, "prompt_next": prompt_next, "instructions": instructions, "repetitions": repetitions, "number_folds": self.number_folds}, "metrics":{}}
+        aux_dict = {"config": {"function": "click_agent_llm", "temperature": temperature, "prompt_first": prompt_first, "prompt_next": prompt_next, 
+                               "instructions": instructions, "stop_prompt": stop_prompt, "stop_instructions": stop_instructions,
+                                 "repetitions": repetitions, "number_folds": self.number_folds}, "metrics":{}}
         aux_dict["preds"] = {}
         for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
             logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
@@ -1627,12 +1662,14 @@ class SimLLM:
                 logger.info(metrics_df)
                 metrics_dict = {row["Mode"]: {k: v for k, v in row.items() if k != "Mode"} for row in metrics_df.to_dict(orient="records")}
                 aux_dict["metrics"][condition] = metrics_dict
-                # Guardamos por pares para facilitar inspeccion
+                # Compute click distributions and add to metrics
                 try:
-                    aux_dict["preds"][condition] = _preds_to_pairs_for_json(preds)
+                    click_distributions = compute_click_distributions(preds)
+                    # Save click distributions outside of "metrics" under a dedicated key
+                    aux_dict.setdefault("click_distributions", {})[condition] = click_distributions
                 except Exception:
-                    logger.exception("Failed converting preds for JSON storage for condition %s", condition)
-                    aux_dict["preds"][condition] = preds  # fallback: almacenar original si la conversión falla
+                    logger.exception("Failed computing click distributions from preds")
+
                 try:
                 # Use clicking preds to run stopping strategy
                     self.run_stopping(preds, condition)
@@ -1642,6 +1679,8 @@ class SimLLM:
                 logger.exception("Agent Click LLM run failed")
         # Save to main dict with timestamp as key
         self.run_dict[get_timestamp()] = aux_dict
+        if self.enable_notifications:
+            notify_end_process("Click-agent-free", extra_info=aux_dict["metrics"])
 
     def run_stopping_baseline(self, grid_search=[1,2,5,10]):
         logger.info(f"Running stopping grid search...")
@@ -1722,3 +1761,120 @@ class SimLLM:
                 save_results_csv(self.run_dict)
             except Exception:
                 logger.exception("CSV saving failed")
+    
+    def save_click_distribution_plots(self, timestamp=None, condition=None, mode=None, kind='line', output_dir='./data_out', prefix='click_dist', dpi=150, overwrite=False):
+        """
+        Save click distribution plots (y_true / y_pred probabilities per position) to disk (output_dir).
+        If timestamp is None use the last run in self.run_dict. If condition is None try to pick the first condition
+        that contains click_distributions. If mode is None save all modes found.
+
+        Returns:
+            list of saved file paths.
+        """
+        import os
+        import matplotlib
+        matplotlib.use('Agg')  # headless backend
+        import matplotlib.pyplot as plt
+        import numpy as np
+
+        if not self.run_dict:
+            logger.error("No run_dict available, nothing to plot.")
+            return []
+
+        # pick run
+        try:
+            if timestamp is None:
+                timestamp_key = list(self.run_dict.keys())[-1]
+            else:
+                timestamp_key = timestamp
+            run_content = self.run_dict[timestamp_key]
+        except Exception:
+            logger.exception("Timestamp not found in run_dict")
+            return []
+
+        # locate click_distributions
+        click_distributions = None
+        # click distributions are now stored under a top-level key "click_distributions"
+        if "click_distributions" in run_content:
+            if condition is not None:
+                click_distributions = run_content.get("click_distributions", {}).get(condition)
+            else:
+                # pick first condition available
+                for cond, val in run_content.get("click_distributions", {}).items():
+                    click_distributions = val
+                    condition = cond
+                    break
+
+        if not click_distributions:
+            logger.error("No click_distributions found for timestamp %s and condition %s", timestamp_key, condition)
+            return []
+
+        # decide modes to plot
+        modes = [mode] if mode else list(click_distributions.keys())
+
+        # create output directory
+        os.makedirs(output_dir, exist_ok=True)
+
+        # sanitize timestamp for filenames
+        ts_safe = timestamp_key.replace(" ", "_").replace(":", "-").replace(".", "-")
+
+        saved_files = []
+        for m in modes:
+            data = click_distributions.get(m)
+            if not data:
+                logger.warning("Mode %s not found in click_distributions, skipping.", m)
+                continue
+
+            true_prob = data.get("true_prob", []) or []
+            pred_prob = data.get("pred_prob", []) or []
+            true_counts = data.get("true_counts", []) or []
+            pred_counts = data.get("pred_counts", []) or []
+
+            max_len = max(len(true_prob), len(pred_prob), len(true_counts), len(pred_counts), 1)
+            positions = np.arange(1, max_len + 1)
+
+            def _pad(arr):
+                return np.array(list(arr) + [0] * (max_len - len(arr)))
+
+            tp = _pad(true_prob)
+            pp = _pad(pred_prob)
+            tc = _pad(true_counts)
+            pc = _pad(pred_counts)
+
+            plt.figure(figsize=(8, 4))
+            if kind == 'bar':
+                width = 0.35
+                plt.bar(positions - width/2, tp, width=width, label='P(click) true', alpha=0.8)
+                plt.bar(positions + width/2, pp, width=width, label='P(click) pred', alpha=0.6)
+                plt.ylabel("Probability of click")
+            else:
+                plt.plot(positions, tp, marker='o', label='P(click) true')
+                plt.plot(positions, pp, marker='x', label='P(click) pred')
+                plt.ylabel("Probability of click")
+
+            plt.xlabel("Result position")
+            plt.title(f"Click distribution - mode: {m}")
+            plt.xticks(positions)
+            plt.legend()
+            plt.grid(alpha=0.3)
+            plt.tight_layout()
+
+            fname = f"{prefix}_{ts_safe}_{condition}_{m}.png"
+            out_path = os.path.join(output_dir, fname)
+
+            if os.path.exists(out_path) and not overwrite:
+                logger.info("File exists and overwrite=False, skipping: %s", out_path)
+                saved_files.append(out_path)
+                plt.close()
+                continue
+
+            try:
+                plt.savefig(out_path, dpi=dpi)
+                logger.info("Saved click distribution plot to %s", out_path)
+                saved_files.append(out_path)
+            except Exception:
+                logger.exception("Failed saving plot to %s", out_path)
+            finally:
+                plt.close()
+
+        return saved_files

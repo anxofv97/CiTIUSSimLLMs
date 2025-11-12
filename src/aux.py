@@ -152,26 +152,46 @@ def last_click_position(vec):
             continue
     return 0
 
-def _preds_to_pairs_for_json(preds):
-    """
-    Convert preds = { mode: {"y_true": [...], "y_pred": [...]} } into
-    { mode: [[y_pred_i, y_true_i], ...] }.
-    Each pair is represented as a list [y_pred, y_true] so it's JSON-friendly.
-    If one side is missing for an instance, it will be None.
-    """
-    from itertools import zip_longest
-    converted = {}
-    if not preds:
-        return converted
-    for mode, data in preds.items():
-        if not isinstance(data, dict):
-            converted[mode] = []
+# Compute click distributions from preds (y_true and y_pred)
+def compute_click_distributions(preds_dict):
+    dist = {}
+    for mode, data in preds_dict.items():
+        y_trues = data.get("y_true", []) or []
+        y_preds = data.get("y_pred", []) or []
+        # determine max length across all sessions for this mode
+        max_len = 0
+        for lst in (y_trues + y_preds):
+            if isinstance(lst, list):
+                max_len = max(max_len, len(lst))
+        if max_len == 0:
+            dist[mode] = {"true_counts": [], "true_total_sessions": 0, "true_prob": [], "pred_counts": [], "pred_total_sessions": 0, "pred_prob": []}
             continue
-        y_trues = data.get("y_true", [])
-        y_preds = data.get("y_pred", [])
-        pairs = []
-        for yp, yt in zip_longest(y_preds, y_trues, fillvalue=None):
-            # keep original lists (lists of ints) as elements; represent pair as [y_pred, y_true]
-            pairs.append([yp, yt])
-        converted[mode] = pairs
-    return converted
+        true_counts = [0] * max_len
+        pred_counts = [0] * max_len
+        true_sessions = 0
+        pred_sessions = 0
+        for lst in y_trues:
+            if not isinstance(lst, list) or len(lst) == 0:
+                continue
+            true_sessions += 1
+            for idx, v in enumerate(lst):
+                if idx < max_len:
+                    true_counts[idx] += int(v)
+        for lst in y_preds:
+            if not isinstance(lst, list) or len(lst) == 0:
+                continue
+            pred_sessions += 1
+            for idx, v in enumerate(lst):
+                if idx < max_len:
+                    pred_counts[idx] += int(v)
+        true_prob = [ (c / true_sessions) if true_sessions>0 else 0 for c in true_counts ]
+        pred_prob = [ (c / pred_sessions) if pred_sessions>0 else 0 for c in pred_counts ]
+        dist[mode] = {
+            "true_counts": true_counts,
+            "true_total_sessions": true_sessions,
+            "true_prob": true_prob,
+            "pred_counts": pred_counts,
+            "pred_total_sessions": pred_sessions,
+            "pred_prob": pred_prob
+        }
+    return dist

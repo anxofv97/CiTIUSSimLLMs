@@ -3,7 +3,11 @@ import requests
 from datetime import datetime
 import time
 from typing import Dict, Tuple
+import logging
 
+logger = logging.getLogger(__name__)
+
+# THESE ENV VARS MUST BE SET TO ENABLE TELEGRAM NOTIFICATIONS. Create Bot with BotFather and get your token and chat_id to receive private notifications.
 TOKEN = os.getenv("TG_TOKEN")
 CHAT_ID = os.getenv("TG_CHAT_ID")
 
@@ -24,7 +28,7 @@ def send_telegram(text: str) -> None:
     log_text = f"{_now_local_str()} - {text}"
 
     if not TOKEN or not CHAT_ID:
-        print(log_text)
+        logger.warning("Credenciales de Telegram no configuradas. Mensaje no enviado.")
         return
 
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
@@ -34,10 +38,9 @@ def send_telegram(text: str) -> None:
         r.raise_for_status()
     except Exception as e:
         # Imprimimos el log con prefijo y el error, no propagamos
-        print(f"{_now_local_str()} Error enviando Telegram: {e}")
-        print(log_text)
+        logger.exception(f"Error enviando Telegram: {e}")
     else:
-        print(f"{_now_local_str()} Mensaje de TG enviado: {log_text}")
+        logger.info(f"Mensaje de TG enviado: {log_text}")
 
 
 def _format_elapsed_hms(seconds: float) -> str:
@@ -64,20 +67,26 @@ def notify_start_process(process_name: str) -> None:
     Registra el inicio de `process_name` (en memoria) usando time.time() y envía un mensaje con timestamp en hora local.
     """
     try:
+        if not TOKEN or not CHAT_ID:
+            logger.warning("Credenciales de Telegram no configuradas.")
+            return
         ts = time.time()
         start_str = _format_start_ts_local(ts)
         _starts[process_name] = (ts, start_str)
         send_telegram(f"'{process_name}' comenzado.")
     except Exception as e:
-        print(f"{_now_local_str()} Error en notify_start_process: {e}")
+        logger.exception(f"Error en notify_start_process: {e}")
 
 
-def notify_end_process(process_name: str) -> None:
+def notify_end_process(process_name: str, extra_info=None) -> None:
     """
     Si existe un inicio registrado, calcula la duración usando time.time() y envía el resumen
     con la duración formateada como HH:MM:SS. Si no existe, notifica que no se encontró un inicio.
     """
     try:
+        if not TOKEN or not CHAT_ID:
+            logger.warning(f"Credenciales de Telegram no configuradas.")
+            return
         entry = _starts.pop(process_name, None)
         if entry is None:
             send_telegram(f"⚠️ No hay registro de inicio para '{process_name}'.")
@@ -89,5 +98,7 @@ def notify_end_process(process_name: str) -> None:
         send_telegram(
             f"✅ '{process_name}' ha terminado. Duración: {elapsed_str}"
         )
+        if extra_info:
+            send_telegram(f"Información adicional: {extra_info}")
     except Exception as e:
-        print(f"{_now_local_str()} Error en notify_end_process: {e}")
+        logger.exception(f"Error en notify_end_process: {e}")
