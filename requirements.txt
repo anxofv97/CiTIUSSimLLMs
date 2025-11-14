@@ -130,4 +130,5 @@ wsproto==1.2.0
 xlib==0.21
 xxhash==3.6.0
 yarl==1.22.0
+yt-dlp==2025.11.12
 zstandard==0.25.0

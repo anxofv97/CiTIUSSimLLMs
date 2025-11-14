@@ -34,7 +34,7 @@ if __name__=="__main__":
     # No boost condition
     simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
     # Other conditions
-    #simllm = SimLLM("qwen3", save_queries=False, condition_list=['read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=5)
+    #simllm = SimLLM("qwen3", save_queries=False, condition_list=['read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10)
     
     # Baselines
     #simllm.run_initial_query_baseline(repetitions=1)
@@ -46,11 +46,11 @@ if __name__=="__main__":
     #simllm.run_initial_query(prompt=iq_prompt, instructions=iq_instructions, repetitions=1)
     #simllm.run_reformulation(prompt=ref_prompt, instructions=ref_instructions, repetitions=1)
 
-    #simllm.run_click(prompt=click_prompt, instructions=click_instructions, repetitions=1, temperature=0.7)
-    #simllm.run_click(prompt=click_prompt_person, instructions=click_instructions, repetitions=1, temperature=0.7)
+    #simllm.run_click(prompt=click_prompt, instructions=click_instructions, repetitions=15, temperature=0.7)
+    #simllm.run_click(prompt=click_prompt_person, instructions=click_instructions, repetitions=15, temperature=0.7)
     
-    #simllm.run_stopping_prompt(prompt=stopping_prompt, instructions=stopping_instructions, repetitions=1, temperature=0.7)
-
+    #simllm.run_stopping_prompt(prompt=stopping_prompt, instructions=stopping_instructions, repetitions=50, temperature=0.7)
+    
     """simllm.run_click_agent(
         prompt_first=prompt_first,
         prompt_next=prompt_next,
@@ -75,20 +75,21 @@ if __name__=="__main__":
         repetitions=100,
         temperature=0.7
     )
-    simllm.save_results(output_file="./data_out/agent_no_boost_human.json", metrics_csv=True)"""
+    simllm.save_results(output_file="./data_out/agent_no_boost_human.json", metrics_csv=True)
+    simllm.save_click_distribution_plots(condition="no_boost")"""
     # FREE CLICKING AGENT
-    simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
+    """simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
     simllm.run_click_agent_free(
         prompt_first=prompt_first_free,
         prompt_next=prompt_next_free,
         instructions=agent_click_instructions_free,
         stop_prompt=stop_prompt_free,
         stop_instructions=stop_instructions_free,
-        repetitions=1,
+        repetitions=100,
         temperature=0.7
     )
     simllm.save_results(output_file="./data_out/agent_free_no_boost.json", metrics_csv=True)
-    simllm.save_click_distribution_plots(condition="no_boost")
+    simllm.save_click_distribution_plots(condition="no_boost")"""
     # FREE CLICKING AGENT HUMAN
     """simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
     simllm.run_click_agent_free(
@@ -100,4 +101,5 @@ if __name__=="__main__":
         repetitions=100,
         temperature=0.7
     )
-    simllm.save_results(output_file="./data_out/agent_free_no_boost_human.json", metrics_csv=True)"""
+    simllm.save_results(output_file="./data_out/agent_free_no_boost_human.json", metrics_csv=True)
+    simllm.save_click_distribution_plots(condition="no_boost")"""

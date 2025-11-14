@@ -1,13 +1,29 @@
-About
-Press
-Copyright
-Contact us
-Creators
-Advertise
-Developers
-Terms
-Privacy
-Policy & Safety
-How YouTube works
-Test new features
-YouTube, a Google company
+The Big Numbers Song
+
+It's a numbers song for children and adults. Count from 0 to 100 and from a hundred to a trillion.
+This song was written and performed by A.J. Jenkins. Video by KidsTV123.
+Copyright 2011 A.J.Jenkins/KidsTV123: All rights reserved.
+This is an ORIGINAL song written in 2011 - any copying is illegal.
+For free MP3s, worksheets and much more:
+http://www.kidstv123.com
+
+Kids songs song for children
+
+Chords:
+
+D A G D
+
+https://open.spotify.com/artist/0zC8dOCRSyLAqsBq99du1f
+https://music.youtube.com/channel/UC0EqNhs_ejTB7_EgTZzpixA
+https://music.apple.com/gb/artist/kids-tv-123/1439675517
+https://music.amazon.com/artists/B07JN5GWJC/kids-tv-123
+
+Captions:
+
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-PLAYLIST-TYPE:VOD
+#EXT-X-TARGETDURATION:600
+#EXTINF:194,
+https://www.youtube.com/api/timedtext?caps=asr&v=e0dJWfQHF8Y&lang=en&ip=193.144.82.48&ipbits=0&expire=1763174166&sparams=ip,ipbits,expire,caps,v&signature=3830D97C3443B8DE507DC28120AFC956875A98A7.859DD07CDB566CDBD8A5FA6980CFD2C803631E2C&key=dg_yt0&fmt=vtt&range=0-194
+#EXT-X-ENDLIST

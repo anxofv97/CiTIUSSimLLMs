@@ -12,6 +12,7 @@ import cloudscraper
 import trafilatura
 from bs4 import BeautifulSoup
 from tqdm import tqdm
+from yt_dlp import YoutubeDL
 from src.sim import load_dataset
 
 # Playwright síncrono
@@ -176,11 +177,75 @@ def extract_text(html_content: str, url: Optional[str] = None) -> str:
     raw = "\n".join(parts)
     return clean_text(raw)
 
+def fetch_youtube(url: str) -> Optional[str]:
+    """
+    Extrae título, descripción y subtítulos automáticos (si hay) usando yt-dlp.
+    Requiere: pip install yt-dlp
+    """
+
+    try:
+        ydl_opts = {"quiet": True, "skip_download": True}
+        with YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except Exception:
+        return None
+
+    parts = []
+    title = info.get("title")
+    if title:
+        parts.append(title)
+    desc = info.get("description")
+    if desc:
+        parts.append(desc)
+
+    # intentar bajar subtítulos automáticos si existen (automatic_captions o subtitles)
+    caps = info.get("automatic_captions") or info.get("subtitles")
+    if caps and isinstance(caps, dict):
+        try:
+            # coger el primer idioma y primer formato disponible
+            lang = next(iter(caps.keys()))
+            formats = caps.get(lang) or []
+            if formats:
+                cap_url = formats[0].get("url")
+                if cap_url:
+                    r = requests.get(cap_url, timeout=15)
+                    if r.ok and r.text:
+                        # quitar timestamps/vtt -> quedarnos con líneas de texto
+                        lines = []
+                        for ln in r.text.splitlines():
+                            if re.match(r'^\d+$', ln):  # cue numbers
+                                continue
+                            if '-->' in ln:  # timing lines
+                                continue
+                            ln = ln.strip()
+                            if not ln:
+                                continue
+                            lines.append(ln)
+                        if lines:
+                            parts.append("\n\nCaptions:\n\n" + "\n".join(lines))
+        except Exception:
+            # no crítico; seguir con lo que tengamos
+            pass
+
+    if not parts:
+        return None
+    return clean_text("\n\n".join(parts))
+
+
 # ----------------------------
 # Pipeline: intenta varios métodos en orden (síncrono)
 # ----------------------------
 def fetch_with_fallback(url: str, use_proxies: bool = bool(PROXIES)) -> dict:
     result = {"url": url, "method": None, "text": None, "error": None}
+
+    # manejo especial para YouTube antes de renderizar JS completo
+    if re.search(r'(?:youtu\.be|youtube\.com)', url, re.I):
+        ytxt = fetch_youtube(url)
+        if ytxt:
+            result["method"] = "yt-dlp"
+            result["text"] = ytxt
+            return result
+        # si yt-dlp no devuelve nada útil, seguimos con los otros métodos
 
     html = fetch_requests(url, proxies=PROXIES if use_proxies else None)
     if html:

@@ -112,7 +112,7 @@ class LazyLLM:
             # las instrucciones persistentes o las instrucciones pasadas en esta llamada.
             if keep_history and len(self._gpt_history) == 0:
                 # preferir instrucciones persistentes; si no, usar las instrucciones de esta llamada
-                self.reset_conversation(instructions=self._system_instructions or instructions)
+                self.reset_conversation(instructions)
 
             # Construir conversación efímera o desde el historial
             if not keep_history:
@@ -130,7 +130,9 @@ class LazyLLM:
                         ),
                         Message.from_role_and_content(Role.USER, prompt)
                     ])
-            else:
+            else:   # Keep_history
+                if instructions:
+                    self._gpt_history.append(Message.from_role_and_content(Role.DEVELOPER, DeveloperContent.new().with_instructions(instructions)))
                 # Añadir mensaje del usuario al historial y reconstruir
                 self._gpt_history.append(Message.from_role_and_content(Role.USER, prompt))
                 convo = Conversation.from_messages(self._gpt_history)
@@ -168,7 +170,7 @@ class LazyLLM:
                     self._gpt_history.append(Message.from_role_and_content(Role.ASSISTANT, final_message))
                 except Exception:
                     logger.debug("Failed to append assistant message to gpt history (unexpected Message API).")
-
+            print(f"||||||||||||||||||||||||||||\nDEBUG HISTORY: {self._gpt_history}\n|||||||||||||||||||||||||")
             return response, final_message
 
         elif self.model_name == "qwen3":  # qwen3

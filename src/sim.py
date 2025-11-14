@@ -598,7 +598,7 @@ def _click_llm(model, search_results, source_articles, folds, prompt, instructio
     search_results = search_results.copy()
     search_results = _prepare_search_results(search_results)
 
-    mode_column_map = _get_mode_column_map()
+    mode_column_map = _get_mode_column_map("click_agent")
 
     results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []} 
             for name in mode_column_map.keys()}
@@ -680,7 +680,7 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
     search_results = search_results.copy()
     search_results = _prepare_search_results(search_results)
 
-    mode_column_map = _get_mode_column_map("basic")
+    mode_column_map = _get_mode_column_map("click_agent")
 
     results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []}
                for name in mode_column_map.keys()}
@@ -830,7 +830,7 @@ def _click_agent_llm_free_choice(model, search_results, source_articles, folds, 
     search_results = search_results.copy()
     search_results = _prepare_search_results(search_results)
 
-    mode_column_map = _get_mode_column_map("basic")
+    mode_column_map = _get_mode_column_map("click_agent")
 
     results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []}
                for name in mode_column_map.keys()}
@@ -1546,6 +1546,8 @@ class SimLLM:
 
     def run_click(self, prompt=None, instructions=None, repetitions=1, temperature=0.7):
         logger.info(f"Running click LLM...")
+        if self.enable_notifications:
+            notify_start_process("Click-llm")
         logger.info(f"Repetitions: {repetitions}, Temperature: {temperature}")
         aux_dict = {"config": {"function": "click_llm", "repetitions": repetitions, "temperature": temperature, "prompt": prompt, "instructions": instructions, "number_folds": self.number_folds}, "metrics":{}}
         for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
@@ -1574,6 +1576,8 @@ class SimLLM:
                 logger.exception("Click LLM run failed")
         # Save to main dict with timestamp as key
         self.run_dict[get_timestamp()] = aux_dict
+        if self.enable_notifications:
+            notify_end_process("Click-llm", extra_info=aux_dict["metrics"])
 
     def run_click_agent(self, prompt_first=None, prompt_next=None, instructions=None, stop_prompt=None, stop_instructions=None, repetitions=1, temperature=0.7):
         """
@@ -1725,7 +1729,7 @@ class SimLLM:
         """
         logger.info(f"Running stopping prompt LLM...")
         logger.info(f"Repetitions: {repetitions}, Temperature: {temperature}")
-        aux_dict = {"config": {"function": "run_stopping_prompt", "repetitions": repetitions, "temperature": temperature, "prompt": prompt, "instructions": instructions, "number_folds": self.number_folds}, "metrics":{}}
+        aux_dict = {"config": {"function": "stopping_prompt", "repetitions": repetitions, "temperature": temperature, "prompt": prompt, "instructions": instructions, "number_folds": self.number_folds}, "metrics":{}}
         for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
             logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
             try:
