@@ -45,7 +45,16 @@ class LazyLLM:
             print(f"Loading model {model_name_hf} in {self.device}...")
             self.encoding = load_harmony_encoding(HarmonyEncodingName.HARMONY_GPT_OSS)
             self.tokenizer = AutoTokenizer.from_pretrained(model_name_hf)
-            self.model = AutoModelForCausalLM.from_pretrained(model_name_hf, torch_dtype="auto", device_map="auto")
+            max_memory = {
+                0: "28GiB",
+                "cpu": "48GiB"
+            }
+            self.model = AutoModelForCausalLM.from_pretrained(
+                model_name_hf,
+                torch_dtype="auto",
+                device_map="auto",
+                max_memory=max_memory
+            )
         elif self.model_name == "qwen3":
             model_name_hf = "Qwen/Qwen3-4B-Instruct-2507"
             self.tokenizer = AutoTokenizer.from_pretrained(model_name_hf)
@@ -151,6 +160,16 @@ class LazyLLM:
                 do_sample=False,
             )
 
+            # Log: número de tokens de entrada y de tokens generados
+            try:
+                # total tokens en la salida (manejar posibles shapes)
+                total_tokens = outputs.shape[1] if outputs.dim() == 2 else outputs.shape[0]
+                input_tokens = input_ids.shape[1] if input_ids.dim() == 2 else input_ids.numel()
+                generated_tokens = max(0, total_tokens - input_tokens)
+                logger.info(f"[gpt] input tokens={input_tokens}, generated tokens={generated_tokens}")
+            except Exception:
+                logger.debug("Could not compute token counts for gpt response.", exc_info=True)
+
             generated_ids = outputs[0]
             response = self.tokenizer.decode(generated_ids, skip_special_tokens=False)
 
@@ -170,7 +189,6 @@ class LazyLLM:
                     self._gpt_history.append(Message.from_role_and_content(Role.ASSISTANT, final_message))
                 except Exception:
                     logger.debug("Failed to append assistant message to gpt history (unexpected Message API).")
-            print(f"||||||||||||||||||||||||||||\nDEBUG HISTORY: {self._gpt_history}\n|||||||||||||||||||||||||")
             return response, final_message
 
         elif self.model_name == "qwen3":  # qwen3
@@ -206,6 +224,12 @@ class LazyLLM:
 
             inputs = self.tokenizer(chat_prompt, return_tensors="pt").to(self.model.device)
 
+            # Cuenta de tokens de entrada para qwen3
+            try:
+                input_tokens = inputs["input_ids"].shape[1]
+            except Exception:
+                input_tokens = None
+
             outputs = self.model.generate(
                 **inputs,
                 max_new_tokens=max_new_tokens,
@@ -213,6 +237,20 @@ class LazyLLM:
                 temperature=temperature,
                 top_p=0.9
             )
+            
+            # Log: número de tokens de entrada y de tokens generados (qwen3)
+            try:
+                total_tokens = outputs.shape[1] if outputs.dim() == 2 else outputs.shape[0]
+                if input_tokens is None:
+                    # fallback: calcular start_idx para estimar tokens generados
+                    start_idx = inputs["input_ids"].shape[1]
+                    generated_tokens = max(0, total_tokens - start_idx)
+                    logger.info(f"[qwen3] input tokens=unknown (fallback start_idx={start_idx}), generated tokens={generated_tokens}")
+                else:
+                    generated_tokens = max(0, total_tokens - input_tokens)
+                    logger.info(f"[qwen3] input tokens={input_tokens}, generated tokens={generated_tokens}")
+            except Exception:
+                logger.debug("Could not compute token counts for qwen3 response.", exc_info=True)
 
             start_idx = inputs["input_ids"].shape[1]
             generated_text = self.tokenizer.decode(outputs[0][start_idx:], skip_special_tokens=True)

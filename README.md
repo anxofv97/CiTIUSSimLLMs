@@ -19,6 +19,11 @@ cd sim-llms
 pip install -r requirements.txt
 ```
 
+## Configuración para uso de gpt-oss
+Para evitar el crash de memoria.
+```bash
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+```
 ## Uso
 
 Ejecuta el script principal:
