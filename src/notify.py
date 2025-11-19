@@ -62,7 +62,7 @@ def _format_start_ts_local(ts: float) -> str:
     return dt_local.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def notify_start_process(process_name: str) -> None:
+def notify_start_process(process_name: str, extra_info=None) -> None:
     """
     Registra el inicio de `process_name` (en memoria) usando time.time() y envía un mensaje con timestamp en hora local.
     """
@@ -74,6 +74,8 @@ def notify_start_process(process_name: str) -> None:
         start_str = _format_start_ts_local(ts)
         _starts[process_name] = (ts, start_str)
         send_telegram(f"'{process_name}' comenzado.")
+        if extra_info:
+            send_telegram(f"Información adicional: {extra_info}")
     except Exception as e:
         logger.exception(f"Error en notify_start_process: {e}")
 

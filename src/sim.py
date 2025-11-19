@@ -291,7 +291,6 @@ def _initial_query_baseline_selection(source_articles, repetitions=1):
     # Make selection for 6 modes using the mapping
     for _ in range(repetitions):
         for mode, col in mode_column_map.items():
-            logger.info(f"Running initial query baseline for mode \"{mode}\"")
             for idx, line in enumerate(source_articles[col]):
                 # Remove special characters and extra spaces
                 line = re.sub(r'\W', ' ', line)
@@ -461,13 +460,7 @@ def _reformulation_llm(model, source_articles, first_search_results, prompt, ins
         "name_llm_first_para_1": ("name", 1, "first_para"),
         "snippet_llm_first_para_1": ("snippet", 1, "first_para"),
         "name_llm_full_text_1": ("name", 1, "full_text"),
-        "snippet_llm_full_text_1": ("snippet", 1, "full_text"),
-        "name_llm_headline_3": ("name", 3, "headline"), # 3 results
-        "snippet_llm_headline_3": ("snippet", 3, "headline"),
-        "name_llm_first_para_3": ("name", 3, "first_para"),
-        "snippet_llm_first_para_3": ("snippet", 3, "first_para"),
-        "name_llm_full_text_3": ("name", 3, "full_text"),
-        "snippet_llm_full_text_3": ("snippet", 3, "full_text")
+        "snippet_llm_full_text_1": ("snippet", 1, "full_text")
     }
     query_dict = {
         mode: {url: [] for url in urls} for mode in mode_column_map.keys()
@@ -1437,6 +1430,8 @@ class SimLLM:
             logger.info("Initial query prompt is None, skipping...")
         else:
             if repetitions > 0:
+                if self.enable_notifications:
+                    notify_start_process("Initial Query-LLM")
                 logger.info(f"Running initial query LLM with {repetitions} repetitions...")
                 logger.info(f"Using prompt: {prompt}")
                 logger.info(f"Using instructions: {instructions}")
@@ -1456,6 +1451,8 @@ class SimLLM:
                         logger.exception("Initial Query LLM run failed")
                 # Save to main dict with timestamp as key
                 self.run_dict[get_timestamp()] = aux_dict
+                if self.enable_notifications:
+                    notify_end_process("Initial Query-LLM", extra_info=aux_dict["metrics"])
             else:
                 logger.info("Initial query LLM repetitions must be > 0, skipping...")
 
@@ -1490,6 +1487,8 @@ class SimLLM:
             logger.info("Reformulation query prompt is None, skipping...")
         else:
             if repetitions > 0:
+                if self.enable_notifications:
+                    notify_start_process("Reformulation-LLM")
                 logger.info(f"Running reformulation LLM with {repetitions} repetitions...")
                 logger.info(f"Using prompt: {prompt}")
                 logger.info(f"Using instructions: {instructions}")
@@ -1513,6 +1512,8 @@ class SimLLM:
                         logger.exception("Reformulation query LLM run failed")
                 # Save to main dict with timestamp as key
                 self.run_dict[get_timestamp()] = aux_dict
+                if self.enable_notifications:
+                    notify_end_process("Reformulation-LLM", extra_info=aux_dict["metrics"])
             else:
                 logger.info("Reformulation query LLM repetitions must be > 0, skipping...")
             

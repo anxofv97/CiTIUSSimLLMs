@@ -32,7 +32,7 @@ if __name__=="__main__":
     prompt_first_free_human, _, _, stop_prompt_free_human, _ = get_free_agent_click_prompt(human=True)
 
     # No boost condition
-    simllm = SimLLM("gpt", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
+    #simllm = SimLLM("mistral", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
     # Other conditions
     #simllm = SimLLM("qwen3", save_queries=False, condition_list=['read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10)
     
@@ -51,55 +51,43 @@ if __name__=="__main__":
     
     #simllm.run_stopping_prompt(prompt=stopping_prompt, instructions=stopping_instructions, repetitions=50, temperature=0.7)
 
-    simllm.run_click_agent(
-        prompt_first=prompt_first,
-        prompt_next=prompt_next,
-        instructions=agent_click_instructions,
-        stop_prompt=stop_prompt,
-        stop_instructions=stop_instructions,
-        repetitions=1,
-        temperature=0.7
-    )
-    simllm.save_results(output_file="./data_out/agent_no_boost.json", metrics_csv=True)
+    # CLICK SIMPLE + HUMAN
+    """simllm = SimLLM("mistral", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
+    simllm.run_click(prompt=click_prompt, instructions=click_instructions, repetitions=30, temperature=0.7)
+    simllm.save_results(output_file="./data_out/click.json", metrics_csv=True)
     simllm.save_click_distribution_plots(condition="no_boost")
 
+    simllm = SimLLM("mistral", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
+    simllm.run_click(prompt=click_prompt_person, instructions=click_instructions, repetitions=30, temperature=0.7)
+    simllm.save_results(output_file="./data_out/click_human.json", metrics_csv=True)
+    simllm.save_click_distribution_plots(condition="no_boost")"""
 
-    # CLICKING AGENT HUMAN
+    # Qwen3 Initial Query
     """simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
-    simllm.run_click_agent(
-        prompt_first=prompt_first_human,
-        prompt_next=prompt_next,
-        instructions=agent_click_instructions,
-        stop_prompt=stop_prompt_human,
-        stop_instructions=stop_instructions,
-        repetitions=100,
-        temperature=0.7
-    )
-    simllm.save_results(output_file="./data_out/agent_no_boost_human.json", metrics_csv=True)
-    simllm.save_click_distribution_plots(condition="no_boost")"""
-    # FREE CLICKING AGENT
-    """simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
-    simllm.run_click_agent_free(
-        prompt_first=prompt_first_free,
-        prompt_next=prompt_next_free,
-        instructions=agent_click_instructions_free,
-        stop_prompt=stop_prompt_free,
-        stop_instructions=stop_instructions_free,
-        repetitions=100,
-        temperature=0.7
-    )
-    simllm.save_results(output_file="./data_out/agent_free_no_boost.json", metrics_csv=True)
-    simllm.save_click_distribution_plots(condition="no_boost")"""
-    # FREE CLICKING AGENT HUMAN
-    """simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
-    simllm.run_click_agent_free(
-        prompt_first=prompt_first_free_human,
-        prompt_next=prompt_next_free,
-        instructions=agent_click_instructions_free,
-        stop_prompt=stop_prompt_free_human,
-        stop_instructions=stop_instructions,
-        repetitions=100,
-        temperature=0.7
-    )
-    simllm.save_results(output_file="./data_out/agent_free_no_boost_human.json", metrics_csv=True)
-    simllm.save_click_distribution_plots(condition="no_boost")"""
+    simllm.run_initial_query(prompt=iq_prompt, instructions=iq_instructions, repetitions=100)
+    simllm.save_results(output_file="./data_out/init_qwen3.json", metrics_csv=True)
+    # Mistral Initial Query
+    simllm = SimLLM("gemma", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
+    simllm.run_initial_query(prompt=iq_prompt, instructions=iq_instructions, repetitions=100)
+    simllm.save_results(output_file="./data_out/init_gemma.json", metrics_csv=True)
+    # GPT Initial Query
+    simllm = SimLLM("gpt", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
+    simllm.run_initial_query(prompt=iq_prompt, instructions=iq_instructions, repetitions=50)
+    simllm.save_results(output_file="./data_out/init_gpt.json", metrics_csv=True)"""
+
+    # Qwen3 Reformulation
+    simllm = SimLLM("qwen3", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
+    simllm.run_reformulation(prompt=ref_prompt, instructions=ref_instructions, repetitions=10)
+    simllm.save_results(output_file="./data_out/reform_qwen3.json", metrics_csv=True)
+    # Mistral Reformulation
+    simllm = SimLLM("mistral", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
+    simllm.run_reformulation(prompt=ref_prompt, instructions=ref_instructions, repetitions=10)
+    simllm.save_results(output_file="./data_out/reform_mistral.json", metrics_csv=True)
+    # Gemma Reformulation
+    simllm = SimLLM("gemma", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
+    simllm.run_reformulation(prompt=ref_prompt, instructions=ref_instructions, repetitions=10)
+    simllm.save_results(output_file="./data_out/reform_gemma.json", metrics_csv=True)
+    # GPT Reformulation
+    simllm = SimLLM("gpt", save_queries=False, condition_list=["no_boost"], number_folds=10, enable_notifications=True)
+    simllm.run_reformulation(prompt=ref_prompt, instructions=ref_instructions, repetitions=5)
+    simllm.save_results(output_file="./data_out/reform_gpt.json", metrics_csv=True)

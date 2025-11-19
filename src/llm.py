@@ -1,6 +1,7 @@
 from typing import Tuple, List, Optional
 import re
 import torch
+import os
 import logging
 from openai_harmony import (
     HarmonyEncodingName,
@@ -36,7 +37,8 @@ class LazyLLM:
         # Historias de conversación
         self._gpt_history: List[Message] = []
         self._qwen_history: List[dict] = []
-
+        self._mistral_history: List[dict] = []
+        self._gemma_history: List[dict] = []
 
     def _initialize_model(self):
         """Carga tokenizer y modelo en memoria"""
@@ -65,6 +67,34 @@ class LazyLLM:
                 offload_folder="offload_dir",
                 offload_state_dict=True
             )
+        elif self.model_name == "mistral":
+            model_name_hf = "mistralai/Mistral-7B-Instruct-v0.3"
+            self.tokenizer = AutoTokenizer.from_pretrained(model_name_hf)
+            self.model = AutoModelForCausalLM.from_pretrained(
+                model_name_hf,
+                torch_dtype=torch.float16,
+                device_map="auto",
+                offload_folder="offload_dir",
+                offload_state_dict=True
+            )
+        elif self.model_name == "gemma":
+            try:
+                hf_token = os.environ.get("HF_TOKEN")
+            except Exception:
+                hf_token = None
+            if hf_token:
+                model_name_hf = "google/gemma-3-1b-it"
+                self.tokenizer = AutoTokenizer.from_pretrained(model_name_hf, token=hf_token)
+                self.model = AutoModelForCausalLM.from_pretrained(
+                    model_name_hf,
+                    torch_dtype=torch.float16,
+                    device_map="auto",
+                    offload_folder="offload_dir",
+                    offload_state_dict=True,
+                    token=hf_token
+                )
+            else:
+                raise ValueError("HuggingFace token is required to load gemma model. Set it in the HF_TOKEN environment variable.")
 
     def reset_conversation(self, instructions: Optional[str] = None):
         """
@@ -73,10 +103,8 @@ class LazyLLM:
         Args:
             instructions: texto de instrucciones del sistema (opcional)
         """
-        self._gpt_history = []
-        self._qwen_history = []
-
         if self.model_name == "gpt":
+            self._gpt_history = []
             # Añadimos SystemContent base. Si hay instrucciones, las agregamos como DeveloperContent
             self._gpt_history.append(Message.from_role_and_content(Role.SYSTEM, SystemContent.new()))
             if instructions:
@@ -86,10 +114,21 @@ class LazyLLM:
                         DeveloperContent.new().with_instructions(instructions)
                     )
                 )
-        else:
+        elif self.model_name == "qwen3":
+            self._qwen_history = []
             # qwen3: añade instrucciones del sistema si las hay
             if instructions:
                 self._qwen_history.append({"role": "system", "content": instructions})
+        elif self.model_name == "mistral":
+            self._mistral_history = []
+            # mistral: almacenamos instrucciones del sistema si las hay
+            if instructions:
+                self._mistral_history.append({"role": "system", "content": instructions})
+        elif self.model_name == "gemma":
+            self._gemma_history = []
+            # gemma: almacenamos instrucciones del sistema si las hay
+            if instructions:
+                self._gemma_history.append({"role": "system", "content": instructions})
 
     def run_prompt(
         self,
@@ -192,6 +231,9 @@ class LazyLLM:
             return response, final_message
 
         elif self.model_name == "qwen3":  # qwen3
+            # Si keep_history y no hay historia, inicializar
+            if keep_history and len(self._qwen_history) == 0:
+                self.reset_conversation(instructions)
             # Preparar mensajes (efímero o persistente)
             if keep_history:
                 # no mutamos la historia si se quiere sólo un override temporal:
@@ -259,6 +301,149 @@ class LazyLLM:
             if keep_history:
                 self._qwen_history.append({"role": "assistant", "content": generated_text})
             
+            return chat_prompt + generated_text, generated_text
+        elif self.model_name == "mistral":
+            # Si keep_history y no hay historia, inicializar
+            if keep_history and len(self._mistral_history) == 0:
+                self.reset_conversation(instructions)
+            if keep_history:
+                # Si se pasa instructions, construir copia temporal con override de system
+                if instructions:
+                    non_system = [m for m in self._mistral_history if m.get("role") != "system"]
+                    temp_messages = [{"role": "system", "content": instructions}] + non_system
+                    temp_messages.append({"role": "user", "content": prompt})
+                    messages = temp_messages
+                    # añadimos el user a la historia persistente si queremos conservar la llamada
+                    self._mistral_history.append({"role": "user", "content": prompt})
+                else:
+                    # comportamiento normal: usar la historia como está
+                    self._mistral_history.append({"role": "user", "content": prompt})
+                    messages = list(self._mistral_history)
+            else:
+                msgs = []
+                if instructions:
+                    msgs.append({"role": "system", "content": instructions})
+                msgs.append({"role": "user", "content": prompt})
+                messages = msgs
+
+            chat_prompt = self.tokenizer.apply_chat_template(
+                messages,
+                tokenize=False,
+                add_generation_prompt=True
+            )
+            logger.debug(f"Chat prompt: {chat_prompt}")
+
+            inputs = self.tokenizer(chat_prompt, return_tensors="pt").to(self.model.device)
+
+            # Cuenta de tokens de entrada para mistral
+            try:
+                input_tokens = inputs["input_ids"].shape[1]
+            except Exception:
+                input_tokens = None
+
+            outputs = self.model.generate(
+                **inputs,
+                max_new_tokens=max_new_tokens,
+                do_sample=True,
+                temperature=temperature,
+                top_p=0.9
+            )
+
+            # Log: número de tokens de entrada y de tokens generados (mistral)
+            try:
+                total_tokens = outputs.shape[1] if outputs.dim() == 2 else outputs.shape[0]
+                if input_tokens is None:
+                    start_idx = inputs["input_ids"].shape[1]
+                    generated_tokens = max(0, total_tokens - start_idx)
+                    logger.info(f"[mistral] input tokens=unknown (fallback start_idx={start_idx}), generated tokens={generated_tokens}")
+                else:
+                    generated_tokens = max(0, total_tokens - input_tokens)
+                    logger.info(f"[mistral] input tokens={input_tokens}, generated tokens={generated_tokens}")
+            except Exception:
+                logger.debug("Could not compute token counts for mistral response.", exc_info=True)
+
+            start_idx = inputs["input_ids"].shape[1]
+            generated_text = self.tokenizer.decode(outputs[0][start_idx:], skip_special_tokens=True)
+            logger.debug(f"Mistral generated text: {generated_text}")
+
+            if keep_history:
+                self._mistral_history.append({"role": "assistant", "content": generated_text})
+                print("Updated Mistral history:", self._mistral_history)
+
+            return chat_prompt + generated_text, generated_text
+        elif self.model_name == "gemma":
+            # Soporte básico para google/gemma-3-1b-it
+            if keep_history and len(self._gemma_history) == 0:
+                self.reset_conversation(instructions)
+
+            if keep_history:
+                if instructions:
+                    non_system = [m for m in self._gemma_history if m.get("role") != "system"]
+                    temp_messages = [{"role": "system", "content": instructions}] + non_system
+                    temp_messages.append({"role": "user", "content": prompt})
+                    messages = temp_messages
+                    self._gemma_history.append({"role": "user", "content": prompt})
+                else:
+                    self._gemma_history.append({"role": "user", "content": prompt})
+                    messages = list(self._gemma_history)
+            else:
+                msgs = []
+                if instructions:
+                    msgs.append({"role": "system", "content": instructions})
+                msgs.append({"role": "user", "content": prompt})
+                messages = msgs
+
+            # Intentar usar plantilla de chat del tokenizer si existe, si no, fallback simple
+            try:
+                chat_prompt = self.tokenizer.apply_chat_template(
+                    messages,
+                    tokenize=False,
+                    add_generation_prompt=True
+                )
+            except Exception:
+                # Fallback: concatenar roles de forma simple
+                parts = []
+                for m in messages:
+                    parts.append(f"{m.get('role', 'user').upper()}: {m.get('content', '')}")
+                parts.append("ASSISTANT: ")
+                chat_prompt = "\n".join(parts)
+
+            logger.debug(f"Chat prompt (gemma): {chat_prompt}")
+
+            inputs = self.tokenizer(chat_prompt, return_tensors="pt").to(self.model.device)
+
+            try:
+                input_tokens = inputs["input_ids"].shape[1]
+            except Exception:
+                input_tokens = None
+
+            outputs = self.model.generate(
+                **inputs,
+                max_new_tokens=max_new_tokens,
+                do_sample=True,
+                temperature=temperature,
+                top_p=0.9
+            )
+
+            try:
+                total_tokens = outputs.shape[1] if outputs.dim() == 2 else outputs.shape[0]
+                if input_tokens is None:
+                    start_idx = inputs["input_ids"].shape[1]
+                    generated_tokens = max(0, total_tokens - start_idx)
+                    logger.info(f"[gemma] input tokens=unknown (fallback start_idx={start_idx}), generated tokens={generated_tokens}")
+                else:
+                    generated_tokens = max(0, total_tokens - input_tokens)
+                    logger.info(f"[gemma] input tokens={input_tokens}, generated tokens={generated_tokens}")
+            except Exception:
+                logger.debug("Could not compute token counts for gemma response.", exc_info=True)
+
+            start_idx = inputs["input_ids"].shape[1]
+            generated_text = self.tokenizer.decode(outputs[0][start_idx:], skip_special_tokens=True)
+            logger.debug(f"Gemma generated text: {generated_text}")
+
+            if keep_history:
+                self._gemma_history.append({"role": "assistant", "content": generated_text})
+                
             return chat_prompt + generated_text, generated_text
         else:
             raise ValueError(f"Unsupported model name: {self.model_name}")
