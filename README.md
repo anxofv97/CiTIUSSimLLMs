@@ -1,15 +1,16 @@
 # Sim-LLMs
 
-Este proyecto tiene como objetivo realizar una simulación de los hábitos de búsqueda de usuarios reales a la hora de comprobar la veracidad de un artículo. De esta manera se usarán diferentes baselines para comparar el rendimiento de modelos base contra modelos LLMs en las diferentes fases de es investigación realizada por usuarios.
+This project aims to carry out a simulation of the search habits of real users when checking the veracity of an article. To this end, different baselines will be used to compare the performance of base models against LLM models across the different phases of the research process carried out by users.
 
-Los modelos descargados por Hugging Face Transformers se guardarán en ~/.cache/huggingface/hub
+Models downloaded via Hugging Face Transformers will be stored in ~/.cache/huggingface/hub.
 
-## Requisitos
+## Requisites
 
 - Python 3.8+
-- Dependencias listadas en `requirements.txt`
+- Dependencies listed on `requirements.txt`
+- (OPTIONAL) HF_TOKEN if using gemma model
 
-## Instalación
+## Instalation
 
 ```bash
 git clone https://gitlab.citius.gal/anxo.fernandez/Sim-llms.git
@@ -17,33 +18,50 @@ cd sim-llms
 (OPTIONAL) python3 -m venv ENV_NAME
 (OPTIONAL) source ENV_NAME/bin/activate
 pip install -r requirements.txt
+export HF_TOKEN=TOKEN_VALUE
 ```
+Note: For gemma usage, a HuggingFace token (HF_TOKEN) is required (also, the account associated with the token must have accepted T&Cs for the model)
 
-## Configuración para uso de gpt-oss
-Para evitar el crash de memoria.
+## Configuration for gpt-oss use
+To avoid memory crashes.
 ```bash
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 ```
-## Uso
+## Use
 
-Ejecuta el script principal:
+Run the main script:
 
 ```bash
 python3 main.py
 ```
 
-## Estructura del proyecto
+To run the exact code in the SIGIR paper, run the following script:
+```bash
+python3 main_sigir.py
+```
+
+## Project structure
 
 ```
 sim-llms/
+├── scraped_pages/
 ├── src/
-├── tests/
-├── main.py
-├── README.md
+│   ├── aux.py
+│   ├── llm.py
+│   ├── notify.py
+│   ├── read_scraped.py
+│   └── sim.py
+├── user_study_data/
 ├── logging_config.json
+├── main_sigir.py
+├── main.py
+├── prompts.py
+├── README.md
+├── scrape_pages.py
+├── slurm.sh
 └── requirements.txt
 ```
 
-## Licencia
+## License
 
-Este proyecto está bajo la licencia MIT.
+This project is under the MIT license.

@@ -107,7 +107,6 @@ def _get_mode_column_map(mode="basic"):
             }
     elif mode == "click_agent":
         return {
-                "name_llm_full_text": ("name", None, "full_text"),
                 "snippet_llm_full_text": ("snippet", None, "full_text")
             }
     else:
@@ -206,7 +205,7 @@ def _create_search_session_folds(search_results, number_folds=10):
     search_results['visited'] = search_results['visited'].astype(int)
     search_results["session_id"] = search_results["user_id"].astype(str) + "_" + search_results["created_at_search"].astype(str)
 
-    # Agrupar por sesión y ordenar por posición
+    # Group by session and sort by position
     sessions = []
     session_ids = []
     for session_id, group in search_results.groupby("session_id"):
@@ -223,13 +222,13 @@ def _create_search_session_folds(search_results, number_folds=10):
         session_ids.append(session_id)
 
     # Count sessions by number of clicks
-    logger.info(f"Número total de sesiones: {len(sessions)}")
+    logger.info(f"Total number of sessions: {len(sessions)}")
     click_counts = {}
     for session in sessions:
         n_clicks = sum(sr.click for sr in session.web_results)
         click_counts[n_clicks] = click_counts.get(n_clicks, 0) + 1
     for n_clicks in sorted(click_counts.keys()):
-        logger.info(f"Sesiones con {n_clicks} clicks: {click_counts[n_clicks]}")
+        logger.info(f"Sessions with {n_clicks} clicks: {click_counts[n_clicks]}")
 
     # Create folds
     kf = KFold(n_splits=number_folds, shuffle=True, random_state=42)
@@ -304,7 +303,7 @@ def _initial_query_baseline_selection(source_articles, repetitions=1):
                 selection_dict[mode][url].append(selection_list)
     return selection_dict
 
-def _initial_query_llm(model, source_articles, prompt, instructions=None, repetitions=1):
+def _initial_query_llm(model, source_articles, prompt, instructions=None, repetitions=1, temperature=0.7):
     """
     Run query generation using LLM for initial query.
 
@@ -337,7 +336,7 @@ def _initial_query_llm(model, source_articles, prompt, instructions=None, repeti
                     full_prompt = prompt.replace("<PLACEHOLDER_WEB_DATA>", line)
                     logger.info(f"Running prompt: {full_prompt}")
                     logger.debug(f"Instructions: {instructions}")
-                    query = model.run_prompt(prompt=full_prompt, instructions=instructions)[1]
+                    query = model.run_prompt(prompt=full_prompt, instructions=instructions, temperature=temperature)[1]
                     logger.info(f"Generated query: {query}")
                 else:
                     query = None
@@ -387,17 +386,17 @@ def _reformulation_baseline_selection(first_search_results, repetitions=1):
     # Article URLs
     urls = first_search_results["article"]
     selection_dict = {
-        "random_name": {url: [] for url in urls},
         "random_snippet": {url: [] for url in urls},
-        "popular_name": {url: [] for url in urls},
-        "popular_snippet": {url: [] for url in urls}
+        "random_snippet_1": {url: [] for url in urls},
+        "popular_snippet": {url: [] for url in urls},
+        "popular_snippet_1": {url: [] for url in urls}
     }
-    # Mapping mode to column name to avoid repetition
+
     mode_column_map = {
-        "random_name": "name",
-        "random_snippet": "snippet",
-        "popular_name": "name",
-        "popular_snippet": "snippet"
+        "random_snippet": ("snippet", None, "random"),
+        "random_snippet_1": ("snippet", 1, "random"),
+        "popular_snippet": ("snippet", None, "popular"),
+        "popular_snippet_1": ("snippet", 1, "popular")
     }
 
     # Group by user and search (10 results)
@@ -405,19 +404,23 @@ def _reformulation_baseline_selection(first_search_results, repetitions=1):
 
     for (user_id, search_time), group in grouped:
         url = group["article"].iloc[0]
-        for mode, col in mode_column_map.items():
+        for mode, (col, n, baseline_mode) in mode_column_map.items():
             logger.info(f"Running reformulation baseline for mode \"{mode}\"")
             # Join all text from that search
-            corpus = " ".join(group[col].dropna().tolist())
+            subset = group[col].dropna().astype(str)
+            if n:
+                subset = subset.head(n)
+
+            corpus = " ".join(subset.tolist())
 
             corpus_clean = remove_stopwords(corpus)
             corpus_nodup = remove_duplicates(corpus_clean)
 
             words = corpus_nodup.split()
             # Select with or without repetition
-            if mode == "random_name" or mode == "random_snippet":
+            if baseline_mode == "random":
                 words = corpus_nodup.split()
-            elif mode == "popular_name" or mode == "popular_snippet":
+            elif baseline_mode == "popular":
                 words = corpus_clean.split()
 
             # Generate selection
@@ -431,7 +434,7 @@ def _reformulation_baseline_selection(first_search_results, repetitions=1):
 
     return selection_dict
 
-def _reformulation_llm(model, source_articles, first_search_results, prompt, instructions=None, repetitions=1):
+def _reformulation_llm(model, source_articles, first_search_results, prompt, instructions=None, repetitions=1, temperature=0.7):
     """
     Run query generation using LLM for reformulation.
 
@@ -448,7 +451,7 @@ def _reformulation_llm(model, source_articles, first_search_results, prompt, ins
     urls = first_search_results["article"]
 
     # Mode mapping (column, n_results, article_mode)
-    mode_column_map = {
+    """mode_column_map = {
         "name_llm_headline": ("name", None, "headline"), # All results
         "snippet_llm_headline": ("snippet", None, "headline"),
         "name_llm_first_para": ("name", None, "first_para"),
@@ -460,6 +463,10 @@ def _reformulation_llm(model, source_articles, first_search_results, prompt, ins
         "name_llm_first_para_1": ("name", 1, "first_para"),
         "snippet_llm_first_para_1": ("snippet", 1, "first_para"),
         "name_llm_full_text_1": ("name", 1, "full_text"),
+        "snippet_llm_full_text_1": ("snippet", 1, "full_text")
+    }"""
+    mode_column_map = {
+        "snippet_llm_full_text": ("snippet", None, "full_text"),
         "snippet_llm_full_text_1": ("snippet", 1, "full_text")
     }
     query_dict = {
@@ -489,7 +496,7 @@ def _reformulation_llm(model, source_articles, first_search_results, prompt, ins
                     full_prompt = prompt.replace("<PLACEHOLDER_WEB_DATA>", article_text).replace("<PLACEHOLDER_LAST_QUERY>", last_query).replace("<PLACEHOLDER_SERP_DATA>", line)
                     logger.info(f"Running prompt: {full_prompt}")
                     logger.debug(f"Instructions: {instructions}")
-                    query = model.run_prompt(prompt=full_prompt, instructions=instructions)[1]
+                    query = model.run_prompt(prompt=full_prompt, instructions=instructions, temperature=temperature)[1]
                     logger.info(f"Generated query: {query}")
                 else:
                     query = None
@@ -550,13 +557,13 @@ def _click_baseline(folds, repetitions=1):
                 probs = model.get_full_click_probs(session)
                 y_true = [sr.click for sr in session.web_results]
 
-                # Repeticiones de predicción aleatoria
+                # Random prediction based on click probabilities
                 for _ in range(repetitions):
                     y_pred = [1 if random.random() < p else 0 for p in probs]
                     acc_list.append(accuracy_score(y_true, y_pred))
-                    prec_list.append(precision_score(y_true, y_pred, zero_division=1))
-                    rec_list.append(recall_score(y_true, y_pred, zero_division=1))
-                    f1_list.append(f1_score(y_true, y_pred, zero_division=1))
+                    prec_list.append(precision_score(y_true, y_pred))
+                    rec_list.append(recall_score(y_true, y_pred))
+                    f1_list.append(f1_score(y_true, y_pred))
                     # Save y_true and y_pred
                     preds[name]["y_true"].append(y_true)
                     preds[name]["y_pred"].append(y_pred)
@@ -601,7 +608,7 @@ def _click_llm(model, search_results, source_articles, folds, prompt, instructio
 
     for i, fold in enumerate(folds.values()):
         logger.info(f"Fold {i+1}/{len(folds)}: Test sessions: {len(fold['test_sessions'])}")
-        # Seleccionamos ids de los fold de test
+        # Select test session ids from the fold
         test_session_ids = fold["test_session_ids"]
         test_df = search_results[search_results["session_id"].isin(test_session_ids)]
         for i in range(repetitions):
@@ -633,21 +640,21 @@ def _click_llm(model, search_results, source_articles, folds, prompt, instructio
                             y_pred = [0]*n_results
                     else:
                         y_pred = [0]*n_results
-                    # y_true: los valores reales de click para los n_results resultados
+                    # y_true: the true click values for the n_results results
                     y_true = group.sort_values("position")["visited"].head(n_results).tolist()
 
                     logger.info(f"y_true: {y_true}")
                     logger.info(f"y_pred: {y_pred}")
                     results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
-                    results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=1))
-                    results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=1))
-                    results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=1))
+                    results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary'))
+                    results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary'))
+                    results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary'))
 
                     # Save y_true and y_pred
                     preds[mode]["y_true"].append(y_true)
                     preds[mode]["y_pred"].append(y_pred)
 
-    # Promediar resultados y crear DataFrame
+    # Average results and create DataFrame
     summary = []
     for mode in mode_column_map.keys():
         summary.append([
@@ -693,7 +700,7 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
         test_session_ids = fold["test_session_ids"]
         test_df = search_results[search_results["session_id"].isin(test_session_ids)]
 
-        # Repetitions loop: repetir el proceso N veces y promediar resultados (como en otras funciones)
+        # Repetitions loop: repeat the process N times and average results (as in other functions)
         for rep in range(repetitions):
             logger.info(f"Click-agent repetition {rep+1}/{repetitions}")
             for session_id, group in test_df.groupby("session_id"):
@@ -784,12 +791,12 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
                     # end per-session-mode: compute metrics and append results
                     try:
                         results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
-                        results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=1))
-                        results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=1))
-                        results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=1))
+                        results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary'))
+                        results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary'))
+                        results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary'))
                     except Exception:
                         logger.exception("Error computing metrics for session %s mode %s", session_id, mode)
-                    # Loguear la pareja ground-truth / predicción al terminar la sesión para este mode
+                    # Log the ground-truth / prediction pair at the end of the session for this mode
                     try:
                         logger.info("Session %s mode %s - y_true: %s - y_pred: %s", session_id, mode, y_true, y_pred)
                     except Exception:
@@ -808,234 +815,7 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
             np.mean(results[mode]["f1"]) if results[mode]["f1"] else 0
         ])
     metrics_df = pd.DataFrame(summary, columns=["Mode", "Accuracy", "Precision", "Recall", "F1 Score"])
-    return metrics_df, preds
-
-def _click_agent_llm_free_choice(model, search_results, source_articles, folds, prompt_first=None, prompt_next=None, instructions=None, stop_prompt=None, stop_instructions=None, repetitions=1, temperature=0.7):
-    """
-    Free-choice click-agent simulation.
-
-    Differences with `_click_agent_llm`:
-      - In each iteration we present ALL remaining results (with their original numbering).
-      - The model should respond "CLICK <number>" to indicate which result to click next.
-      - After a click, the clicked result is removed from the remaining pool (so it cannot be clicked again).
-      - After each click (or if model doesn't click) we ask stop_prompt (if provided) to decide whether to STOP or CONTINUE.
-    """
-    search_results = search_results.copy()
-    search_results = _prepare_search_results(search_results)
-
-    mode_column_map = _get_mode_column_map("click_agent")
-
-    results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []}
-               for name in mode_column_map.keys()}
-    preds = {name: {"y_true": [], "y_pred": []} for name in mode_column_map.keys()}
-
-    # Helper to fill placeholders in templates
-    def fill_template(template: str, article_text: str, last_query: str, serp_data: str, clicked_text: str):
-        t = (template or "")
-        t = t.replace("<PLACEHOLDER_WEB_DATA>", article_text or "")
-        t = t.replace("<PLACEHOLDER_LAST_QUERY>", str(last_query) or "")
-        t = t.replace("<PLACEHOLDER_SERP_DATA>", serp_data or "")
-        t = t.replace("<PLACEHOLDER_CLICKED_PAGES>", clicked_text or "")
-        return t
-
-    for i, fold in enumerate(folds.values()):
-        logger.info(f"Fold {i+1}/{len(folds)}: Test sessions: {len(fold['test_sessions'])}")
-        test_session_ids = fold["test_session_ids"]
-        test_df = search_results[search_results["session_id"].isin(test_session_ids)]
-
-        for rep in range(repetitions):
-            logger.info(f"Free-choice click-agent repetition {rep+1}/{repetitions}")
-            for session_id, group in test_df.groupby("session_id"):
-                group = group.sort_values("position")
-                url = group["article"].iloc[0]
-                last_query = group["query"].iloc[0]
-
-                for mode, (col, n, article_mode) in mode_column_map.items():
-                    article_text = _get_article_text_for_url(source_articles, url, article_mode)
-                    subset = group[col].dropna().astype(str)
-                    if n:
-                        subset = subset.head(n)
-                    # entries: list of (original_pos, text)
-                    entries = [(int(group.iloc[idx].position), txt) for idx, txt in enumerate(subset.tolist())]
-                    # If positions in group are not sequential 1..N, ensure we map properly:
-                    # Build entries from group's position column and text
-                    # Above we attempted enumerating but safer to read positions directly:
-                    entries = []
-                    tmp = subset.tolist()
-                    # Build mapping using group's sorted positions
-                    sorted_group = group.sort_values("position").head(len(tmp))
-                    for idx, (_, row) in enumerate(sorted_group.iterrows()):
-                        try:
-                            pos = int(row["position"])
-                        except Exception:
-                            pos = idx + 1
-                        txt = str(row.get(col, "")) if col in row.index else tmp[idx]
-                        entries.append((pos, txt))
-
-                    # Number of results (original)
-                    n_results = len(entries)
-                    # y_true is the ground-truth visited vector aligned to original positions 1..n_results
-                    # Build y_true as list ordered by original position ascending from the group's top-n results.
-                    # Create a mapping from original position -> visited value
-                    visited_map = {}
-                    for _, row in sorted_group.iterrows():
-                        try:
-                            p = int(row["position"])
-                        except Exception:
-                            p = None
-                        if p is not None:
-                            visited_map[p] = int(row.get("visited", 0))
-                    # Now create y_true list ordered by the sorted original positions within the head set
-                    ordered_positions = [pos for pos, _ in entries]
-                    y_true = [visited_map.get(pos, 0) for pos in ordered_positions]
-
-                    # preds vector aligned to same order (original positions)
-                    y_pred = [0] * len(ordered_positions)
-                    if n_results == 0:
-                        # nothing to do
-                        continue
-
-                    # reset conversation once per session-mode if available
-                    try:
-                        model.reset_conversation(instructions=instructions)
-                    except Exception:
-                        logger.warning("Model.reset_conversation not available or failed; continuing without explicit reset.")
-
-                    clicked_pages_text = ""
-                    stop_decision = False
-
-                    # remaining_entries holds tuples (original_pos, text)
-                    remaining_entries = entries.copy()
-
-                    # Loop: repeatedly ask the model for a CLICK among remaining entries until stop_decision or no remaining entries
-                    iteration = 0
-                    while remaining_entries and not stop_decision:
-                        iteration += 1
-                        # Build SERP_DATA string presenting remaining entries with their original numbers
-                        serp_lines = [f"[{pos}] {txt}" for pos, txt in remaining_entries]
-                        serp_data = "\n".join(serp_lines)
-
-                        # Choose which template to use: first iteration uses prompt_first, else prompt_next
-                        if iteration == 1:
-                            click_template = prompt_first
-                        else:
-                            click_template = prompt_next
-
-                        click_prompt_filled = fill_template(click_template, article_text, last_query, serp_data, clicked_pages_text)
-                        logger.info(f"Free-choice Click prompt (session={session_id} iter={iteration} mode={mode}):\n{click_prompt_filled}")
-
-                        try:
-                            response = model.run_prompt(prompt=click_prompt_filled, instructions=instructions, temperature=temperature, keep_history=True)[1]
-                        except Exception:
-                            logger.exception("Model.run_prompt failed for free-choice click decision; stopping iteration")
-                            response = ""
-
-                        resp_text = (response or "").strip().upper()
-                        logger.info(f"Agent free-choice response (session={session_id} iter={iteration} mode={mode}): {resp_text}")
-
-                        # parse a number from response; expected format: 'CLICK <number>'
-                        clicked_pos = None
-                        try:
-                            # find all integers; take the first one
-                            import re
-                            nums = re.findall(r"\d+", resp_text)
-                            if nums:
-                                clicked_pos = int(nums[0])
-                        except Exception:
-                            logger.exception("Error parsing number from free-choice response")
-
-                        if clicked_pos is None:
-                            logger.info("No valid click position parsed from response; treat as no click this iteration.")
-                            # Optionally break or ask stop; we'll query stop_prompt to decide whether to continue
-                        else:
-                            # find index in remaining_entries with that original pos
-                            matched_idx = None
-                            for idx, (pos, txt) in enumerate(remaining_entries):
-                                if pos == clicked_pos:
-                                    matched_idx = idx
-                                    break
-                            if matched_idx is None:
-                                logger.warning("Agent clicked position %s which is not in remaining entries; ignoring this click.", clicked_pos)
-                            else:
-                                # set prediction for that original position (find its index in ordered_positions)
-                                try:
-                                    idx_in_order = ordered_positions.index(clicked_pos)
-                                    y_pred[idx_in_order] = 1
-                                except ValueError:
-                                    logger.exception("Clicked position %s not found in ordered positions mapping", clicked_pos)
-                                # read clicked page text and append to clicked_pages_text
-                                try:
-                                    # find url in group with that position
-                                    row_clicked = group[group["position"] == clicked_pos]
-                                    if row_clicked.shape[0] > 0:
-                                        clicked_url = row_clicked.iloc[0]["article"]
-                                        clicked_text = read_scraped_text_for_url(clicked_url) or ""
-                                    else:
-                                        # fallback: try to infer by index in the head subset
-                                        # find original index in sorted_group
-                                        match_row = sorted_group[sorted_group["position"] == clicked_pos]
-                                        if match_row.shape[0] > 0:
-                                            clicked_url = match_row.iloc[0]["article"]
-                                            clicked_text = read_scraped_text_for_url(clicked_url) or ""
-                                        else:
-                                            clicked_text = ""
-                                    # append clicked page context
-                                    serp_entry_repr = f"[{clicked_pos}] {remaining_entries[matched_idx][1]}"
-                                    clicked_pages_text += f"\n{serp_entry_repr}\n{clicked_text}"
-                                except Exception:
-                                    logger.exception("Failed to read clicked page text for session %s pos %s", session_id, clicked_pos)
-                                # remove clicked entry from remaining_entries so it can't be clicked again
-                                try:
-                                    remaining_entries.pop(matched_idx)
-                                except Exception:
-                                    logger.exception("Failed removing clicked entry from remaining entries")
-
-                        # After the click attempt, consult stop_prompt (if provided)
-                        if stop_prompt:
-                            # For stop prompt we show the current serp_entry (we can use the last clicked serp_entry or empty)
-                            last_serp_entry = serp_lines[0] if serp_lines else ""
-                            stop_prompt_filled = fill_template(stop_prompt, article_text, last_query, last_serp_entry, clicked_pages_text)
-                            logger.info(f"Stop prompt (session={session_id} iter={iteration} mode={mode}):\n{stop_prompt_filled}")
-                            try:
-                                stop_resp = model.run_prompt(prompt=stop_prompt_filled, instructions=stop_instructions, temperature=temperature, keep_history=True)[1]
-                            except Exception:
-                                logger.exception("Model.run_prompt failed for stop decision; treating as CONTINUE")
-                                stop_resp = "CONTINUE"
-                            logger.info(f"Agent stop response (session={session_id} iter={iteration} mode={mode}): {stop_resp}")
-                            stop_resp_up = (stop_resp or "").strip().upper()
-                            if ("STOP" in stop_resp_up) and ("CONTINUE" not in stop_resp_up):
-                                stop_decision = True
-
-                    # end per-session-mode: compute metrics and append results
-                    try:
-                        results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
-                        results[mode]["precision"].append(precision_score(y_true, y_pred, average='binary', zero_division=1))
-                        results[mode]["recall"].append(recall_score(y_true, y_pred, average='binary', zero_division=1))
-                        results[mode]["f1"].append(f1_score(y_true, y_pred, average='binary', zero_division=1))
-                    except Exception:
-                        logger.exception("Error computing metrics for session %s mode %s", session_id, mode)
-
-                    try:
-                        logger.info("Session %s mode %s - y_true: %s - y_pred: %s", session_id, mode, y_true, y_pred)
-                    except Exception:
-                        logger.exception("Failed logging session preds for session %s mode %s", session_id, mode)
-
-                    preds[mode]["y_true"].append(y_true)
-                    preds[mode]["y_pred"].append(y_pred)
-
-    # build DataFrame
-    summary = []
-    for mode in mode_column_map.keys():
-        summary.append([
-            mode,
-            np.mean(results[mode]["accuracy"]) if results[mode]["accuracy"] else 0,
-            np.mean(results[mode]["precision"]) if results[mode]["precision"] else 0,
-            np.mean(results[mode]["recall"]) if results[mode]["recall"] else 0,
-            np.mean(results[mode]["f1"]) if results[mode]["f1"] else 0
-        ])
-    metrics_df = pd.DataFrame(summary, columns=["Mode", "Accuracy", "Precision", "Recall", "F1 Score"])
-    return metrics_df, preds
-    
+    return metrics_df, preds 
 
 ############################
 ######### Stopping #########
@@ -1043,17 +823,19 @@ def _click_agent_llm_free_choice(model, search_results, source_articles, folds, 
 
 def _stopping_grid_search(search_results, folds, grid_search=[1,2,5,10]):
     """
-    Grid search de stopping que:
-      - por fold calcula métricas por threshold en train,
-      - selecciona el best_threshold por F1 en ese fold,
-      - evalúa ese threshold en el test del fold,
-    Devuelve dos DataFrames: metrics_train_df (promedio por threshold en train)
-    y metrics_test_df (promedio por threshold evaluado en test cuando fue seleccionado).
+    Grid search for stopping that:
+      - for each fold calculates metrics per threshold on train,
+      - selects the best_threshold by F1 on that fold,
+      - evaluates that threshold on the test of the fold,
+    Returns two DataFrames: metrics_train_df (average per threshold on train)
+    and metrics_test_df (average per threshold evaluated on test when selected).
     """
     search_results = search_results.copy()
     search_results = _prepare_search_results(search_results)
 
-    # Contenedores para métricas de train (por threshold) y métricas de test cuando ese threshold fue elegido
+    # Containers for train metrics (per threshold) and test metrics when that threshold was chosen
+    # We store binary metrics (Accuracy, Precision, Recall, F1) computed position-wise after
+    # converting y_true to a vector with a single 1 at the last clicked position
     train_results = {threshold: {"accuracy": [], "precision": [], "recall": [], "f1": []}
                for threshold in grid_search}
     test_results = {threshold: {"accuracy": [], "precision": [], "recall": [], "f1": []}
@@ -1064,33 +846,46 @@ def _stopping_grid_search(search_results, folds, grid_search=[1,2,5,10]):
         train_session_ids = fold["train_session_ids"]
         train_df = search_results[search_results["session_id"].isin(train_session_ids)]
 
-        # Acumular vectores por threshold para este fold (train)
+        # Accumulate position-wise flattened vectors per threshold for this fold (train)
         fold_true_by_threshold = {thr: [] for thr in grid_search}
         fold_pred_by_threshold = {thr: [] for thr in grid_search}
 
-        # Recorremos sesiones de train
+        # Iterate over train sessions
         for session_id, session in train_df.groupby("session_id"):
             session = session.sort_values("position")
-            last_pos = last_click_position(session["visited"].astype(int).tolist())
+            y_vis = session["visited"].astype(int).tolist()
+            last_pos = last_click_position(y_vis)
             if last_pos == 0:
                 continue  # No clicks, skip
-            for threshold in grid_search:
-                # Ahora guardamos el número de la última posición como y_true
-                fold_true_by_threshold[threshold].append(last_pos)
-                # y_pred es el threshold (vector constante del mismo tamaño)
-                fold_pred_by_threshold[threshold].append(threshold)
 
-        # Calcular métricas por threshold para este fold (train) y elegir mejor threshold por F1
+            n_results = len(y_vis) if len(y_vis) > 0 else 1
+            for threshold in grid_search:
+                # Build binary vector for true: 1 only at last clicked position
+                yt_bin = [0] * n_results
+                idx_true = max(0, min(last_pos - 1, n_results - 1))
+                yt_bin[idx_true] = 1
+
+                # Build binary vector for pred: 1 at threshold position (clamped)
+                yp_bin = [0] * n_results
+                idx_pred = max(0, min(threshold - 1, n_results - 1))
+                yp_bin[idx_pred] = 1
+
+                # Accumulate flattened position-wise values
+                fold_true_by_threshold[threshold].extend(yt_bin)
+                fold_pred_by_threshold[threshold].extend(yp_bin)
+
+        # Calculate metrics per threshold for this fold (train) and choose best threshold by F1
         fold_metrics_f1 = {}
         for threshold in grid_search:
             y_t = fold_true_by_threshold[threshold]
             y_p = fold_pred_by_threshold[threshold]
             try:
+                if not y_t:
+                    raise ValueError("No data for this threshold on train fold")
                 acc = accuracy_score(y_t, y_p)
-                # multiclass metrics: usar 'micro' para agregación global
-                prec = precision_score(y_t, y_p, average='weighted', zero_division=1)
-                rec = recall_score(y_t, y_p, average='weighted', zero_division=1)
-                f1v = f1_score(y_t, y_p, average='weighted', zero_division=1)
+                prec = precision_score(y_t, y_p, average='binary')
+                rec = recall_score(y_t, y_p, average='binary')
+                f1v = f1_score(y_t, y_p, average='binary')
             except Exception:
                 logger.exception("Error computing stopping metrics for threshold %s", threshold)
                 acc = prec = rec = f1v = 0.0
@@ -1107,34 +902,42 @@ def _stopping_grid_search(search_results, folds, grid_search=[1,2,5,10]):
             logger.info("No train metrics for this fold, skipping selection/evaluation on test for this fold.")
             continue
 
-        # Seleccionar threshold con mejor F1; en empate elegir el umbral más pequeño
+        # Select threshold with best F1; in case of tie choose the smaller threshold
         best_threshold_fold = max(fold_metrics_f1.items(), key=lambda x: (x[1], -x[0]))[0]
         logger.info(f"Fold {i+1} - Best threshold on train by F1: {best_threshold_fold}")
 
-        # Evaluar el best_threshold en el conjunto de test del fold
+        # Evaluate the best_threshold on the test set of the fold
         test_session_ids = fold["test_session_ids"]
         test_df = search_results[search_results["session_id"].isin(test_session_ids)]
-
-        test_true = []
-        test_pred = []
+        # For test, accumulate flattened position-wise vectors using the selected threshold
+        test_flat_true = []
+        test_flat_pred = []
         for session_id, session in test_df.groupby("session_id"):
             session = session.sort_values("position")
-            last_pos = last_click_position(session["visited"].astype(int).tolist())
+            y_vis = session["visited"].astype(int).tolist()
+            last_pos = last_click_position(y_vis)
             if last_pos == 0:
                 continue  # No clicks, skip
-            # y_true: último click (posición)
-            test_true.append(last_pos)
-            # y_pred: el threshold seleccionado (vector constante)
-            test_pred.append(best_threshold_fold)
 
-        if len(test_true) > 0:
+            n_results = len(y_vis) if len(y_vis) > 0 else 1
+            # y_true binary vector
+            yt_bin = [0] * n_results
+            idx_true = max(0, min(last_pos - 1, n_results - 1))
+            yt_bin[idx_true] = 1
+            # y_pred binary vector according to selected threshold
+            yp_bin = [0] * n_results
+            idx_pred = max(0, min(best_threshold_fold - 1, n_results - 1))
+            yp_bin[idx_pred] = 1
+
+            test_flat_true.extend(yt_bin)
+            test_flat_pred.extend(yp_bin)
+
+        if test_flat_true:
             try:
-                report = classification_report(test_true, test_pred, zero_division=1)
-                logger.info(f"Classification report for selected threshold {best_threshold_fold} on test:\n{report}")
-                acc_t = accuracy_score(test_true, test_pred)
-                prec_t = precision_score(test_true, test_pred, average='weighted', zero_division=1)
-                rec_t = recall_score(test_true, test_pred, average='weighted', zero_division=1)
-                f1_t = f1_score(test_true, test_pred, average='weighted', zero_division=1)
+                acc_t = accuracy_score(test_flat_true, test_flat_pred)
+                prec_t = precision_score(test_flat_true, test_flat_pred, average='binary')
+                rec_t = recall_score(test_flat_true, test_flat_pred, average='binary')
+                f1_t = f1_score(test_flat_true, test_flat_pred, average='binary')
             except Exception:
                 logger.exception("Error computing test metrics for selected threshold %s", best_threshold_fold)
                 acc_t = prec_t = rec_t = f1_t = 0.0
@@ -1148,7 +951,7 @@ def _stopping_grid_search(search_results, folds, grid_search=[1,2,5,10]):
         else:
             logger.info(f"No test sessions for fold {i+1} to evaluate selected threshold {best_threshold_fold}")
 
-    # Construir DataFrames separados para train y test
+    # Build separate DataFrames for train and test
     train_summary = []
     for threshold in grid_search:
         train_summary.append([
@@ -1183,51 +986,79 @@ def _stopping_llm(preds):
         logger.info(f"Mode {mode} - Number of y_true lists: {len(data.get('y_true', []))} - Number of y_pred lists: {len(data.get('y_pred', []))}")
     modes = preds.keys()
 
-    results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []} 
-            for name in modes}
-    
+    results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []} for name in modes}
+
+    from itertools import zip_longest
     for mode in modes:
-        # preds[mode]["y_true"] and preds[mode]["y_pred"] son listas de listas (cada lista = 0/1 por posición)
+        # preds[mode]["y_true"] and preds[mode]["y_pred"] are lists of lists (each list = 0/1 per position)
         y_trues = preds.get(mode, {}).get("y_true", [])
         y_preds = preds.get(mode, {}).get("y_pred", [])
 
-        from itertools import zip_longest
-        # listas aplanadas para cálculo de métricas
-        y_true = []
-        y_pred = []
-        y_true_zeroes = 0
-        y_pred_zeroes = 0
+        # We'll compare position-wise across all sessions by transforming y_true
+        # so only the last clicked position is 1 and all others 0.
+        flat_true = []
+        flat_pred = []
+        skipped_no_clicks = 0
 
         for yt, yp in zip_longest(y_trues, y_preds, fillvalue=[]):
             yt_list = [int(x) for x in yt] if yt else []
             yp_list = [int(x) for x in yp] if yp else []
-            # posición del último click según la predicción
+
             last_pos_true = last_click_position(yt_list)
             if last_pos_true == 0:
-                y_true_zeroes += 1
-                logger.info(f"No clicks in true labels, skipping this instance.")
-                continue  # No clicks, skip
+                # No clicks in true labels -> skip this instance
+                skipped_no_clicks += 1
+                continue
+
+            # Align lengths: use the maximum length between true and pred
+            n = max(len(yt_list), len(yp_list))
+            if n == 0:
+                skipped_no_clicks += 1
+                continue
+
+            # Build binary y_true vector with 1 only at last clicked position
+            yt_bin = [0] * n
+            # Ensure last_pos_true within bounds (if not, clamp)
+            idx = max(0, min(last_pos_true - 1, n - 1))
+            yt_bin[idx] = 1
+
+            # For y_pred, set 1 only at the last clicked predicted position (if any), else all zeros
             last_pos_pred = last_click_position(yp_list)
             if last_pos_pred == 0:
-                y_pred_zeroes += 1
-                logger.info(f"No clicks in predicted labels, skipping this instance.")
-                continue  # No clicks, skip
-            logger.info(f"Mode {mode} - yt_list: {yt_list} - last_pos_true: {last_pos_true}")
-            logger.info(f"Mode {mode} - yp_list: {yp_list} - last_pos_pred: {last_pos_pred}")
-            y_true.append(last_pos_true)
-            y_pred.append(last_pos_pred)
+                yp_bin = [0] * n
+            else:
+                yp_bin = [0] * n
+                idxp = max(0, min(last_pos_pred - 1, n - 1))
+                yp_bin[idxp] = 1
 
-        logger.info(f"Mode {mode} - y_true len: {len(y_true)} - y_pred len: {len(y_pred)}")
-        logger.info(f"y_true zeroes skipped: {y_true_zeroes} - y_pred zeroes skipped: {y_pred_zeroes}")
+            # Append position-wise values to flattened lists
+            flat_true.extend(yt_bin)
+            flat_pred.extend([int(x) for x in yp_bin])
+            logger.info(f"yt_bin: {yt_bin} yp_bin: {yp_bin}")
 
-        report = classification_report(y_true, y_pred, zero_division=1)
-        logger.info(f"Classification report for mode {mode}:\n{report}")
-        results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
-        results[mode]["precision"].append(precision_score(y_true, y_pred, average='weighted', zero_division=1))
-        results[mode]["recall"].append(recall_score(y_true, y_pred, average='weighted', zero_division=1))
-        results[mode]["f1"].append(f1_score(y_true, y_pred, average='weighted', zero_division=1))
+        logger.info(f"Mode {mode} - flattened positions: true={len(flat_true)} pred={len(flat_pred)} skipped_instances_no_clicks={skipped_no_clicks}")
 
-    # Promediar resultados y crear DataFrame
+        if not flat_true:
+            logger.info(f"No valid position-wise instances for mode {mode}, skipping metrics.")
+            continue
+
+        # Binary metrics between position-wise vectors
+        try:
+            acc = accuracy_score(flat_true, flat_pred)
+            prec = precision_score(flat_true, flat_pred, average='binary')
+            rec = recall_score(flat_true, flat_pred, average='binary')
+            f1v = f1_score(flat_true, flat_pred, average='binary')
+
+        except Exception:
+            logger.exception("Error computing binary stopping metrics for mode %s", mode)
+            acc = prec = rec = f1v = 0.0
+
+        results[mode]["accuracy"].append(acc)
+        results[mode]["precision"].append(prec)
+        results[mode]["recall"].append(rec)
+        results[mode]["f1"].append(f1v)
+
+    # Average results and create DataFrame (only Accuracy, Recall, F1 as binary metrics)
     summary = []
     for mode in modes:
         summary.append([
@@ -1261,7 +1092,7 @@ def _stopping_llm_prompt(model, search_results, source_articles, folds, prompt, 
         for rep in range(repetitions):
             logger.info(f"Click prediction repetition {rep+1}/{repetitions}")
 
-            # Acumuladores por modo para esta fold + repetición
+            # Accumulators per mode for this fold + repetition
             y_true_all = {mode: [] for mode in mode_column_map.keys()}
             y_pred_all = {mode: [] for mode in mode_column_map.keys()}
 
@@ -1280,7 +1111,7 @@ def _stopping_llm_prompt(model, search_results, source_articles, folds, prompt, 
                     line, n_results = _entries_to_serp_line(entries)
 
                     if not line:
-                        # Si no hay resultados en la SERP, saltar (predicción trivial de no-click)
+                        # If no results in SERP, skip (trivial no-click prediction)
                         logger.debug("No SERP entries for this mode/session, skipping.")
                         continue
 
@@ -1290,14 +1121,14 @@ def _stopping_llm_prompt(model, search_results, source_articles, folds, prompt, 
                     response = model.run_prompt(prompt=full_prompt, instructions=instructions, temperature=temperature)[1]
                     logger.info(f"Response: {response}")
 
-                    # Extraemos lista de clicks reales y calculamos la posición del último click
+                    # Extract real clicks list and calculate the position of the last click
                     y_true_list = group.sort_values("position")["visited"].head(n_results).tolist()
                     y_true_pos = last_click_position(y_true_list)
                     if y_true_pos == 0:
                         logger.info("No clicks in true labels, skipping this instance.")
-                        continue  # No clicks en verdad, saltar
+                        continue  # No clicks in truth, skip
 
-                    # Parsear la respuesta como entero (posición) y validar rango
+                    # Parse the response as integer (position) and validate range
                     try:
                         y_pred_pos = int(response.strip())
                         if y_pred_pos < 1 or y_pred_pos > n_results:
@@ -1309,11 +1140,11 @@ def _stopping_llm_prompt(model, search_results, source_articles, folds, prompt, 
 
                     logger.debug(f"Mode {mode} - y_true_pos: {y_true_pos} - y_pred_pos: {y_pred_pos}")
 
-                    # Acumular para cálculo agregado
+                    # Accumulate for aggregate calculation
                     y_true_all[mode].append(y_true_pos)
                     y_pred_all[mode].append(y_pred_pos)
 
-            # Tras recorrer todas las sesiones para esta fold/repetición, calcular métricas por modo
+            # After iterating over all sessions for this fold/repetition, calculate metrics per mode
             for mode in mode_column_map.keys():
                 y_t = y_true_all.get(mode, [])
                 y_p = y_pred_all.get(mode, [])
@@ -1323,12 +1154,12 @@ def _stopping_llm_prompt(model, search_results, source_articles, folds, prompt, 
                     continue
 
                 try:
-                    report = classification_report(y_t, y_p, zero_division=1)
+                    report = classification_report(y_t, y_p)
                     logger.info(f"Classification report for mode {mode} (fold {i+1} rep {rep+1}):\n{report}")
                     acc = accuracy_score(y_t, y_p)
-                    prec = precision_score(y_t, y_p, average='weighted', zero_division=1)
-                    rec = recall_score(y_t, y_p, average='weighted', zero_division=1)
-                    f1v = f1_score(y_t, y_p, average='weighted', zero_division=1)
+                    prec = precision_score(y_t, y_p, average='weighted')
+                    rec = recall_score(y_t, y_p, average='weighted')
+                    f1v = f1_score(y_t, y_p, average='weighted')
                 except Exception:
                     logger.exception("Error computing stopping metrics for mode %s", mode)
                     acc = prec = rec = f1v = 0.0
@@ -1338,7 +1169,7 @@ def _stopping_llm_prompt(model, search_results, source_articles, folds, prompt, 
                 results[mode]["recall"].append(rec)
                 results[mode]["f1"].append(f1v)
 
-    # Promediar resultados y crear DataFrame (si no hay valores usar 0)
+    # Average results and create DataFrame (use 0 if no values)
     summary = []
     for mode in mode_column_map.keys():
         summary.append([
@@ -1354,26 +1185,26 @@ def _stopping_llm_prompt(model, search_results, source_articles, folds, prompt, 
 
 class SimLLM:
     """
-    Clase que representa el pipeline de la simulación con LLM. Se utilizará para cargar los datos
-    una única vez y ejecutar los diferentes métodos de simulación (baseline, LLM, clicks, etc.) según se requiera.
+    Class representing the simulation pipeline with LLM. It will be used to load the data
+    once and execute the different simulation methods (baseline, LLM, clicks, etc.) as required.
 
-    Atributos:
-        source_articles (pd.DataFrame): DataFrame con los artículos fuente.
-        search_results (pd.DataFrame): DataFrame con los resultados de búsqueda de los usuarios.
-        model (LazyLLM): Instancia del modelo de lenguaje.
-        condition_list (list of str): Lista de condiciones a procesar.
-        search_results_processed (dict): Diccionario con los resultados de búsqueda procesados por condición.
-        run_dict (dict): Diccionario para almacenar la configuración y resultados de las funciones ejecutadas.
+    Attributes:
+        source_articles (pd.DataFrame): DataFrame with the source articles.
+        search_results (pd.DataFrame): DataFrame with the user search results.
+        model (LazyLLM): Instance of the language model.
+        condition_list (list of str): List of conditions to process.
+        search_results_processed (dict): Dictionary with search results processed by condition.
+        run_dict (dict): Dictionary to store the configuration and results of executed functions.
     """
 
-    def __init__(self, llm_model_name="qwen3", condition_list=['read_all', 'multiple_queries', 'own_words', 'read_1st', 'no_boost'], save_queries=False, number_folds=10, enable_notifications=False):
+    def __init__(self, llm_model_name="qwen3", condition_list=['read_all', 'multiple_queries', 'own_words', 'read_1st', 'no_boost'], save_queries=False, number_folds=10, enable_notifications=False, reasoning_effort="medium"):
         """
-        Inicializa la clase SimLLM cargando los datos y configurando los atributos necesarios.
+        Initializes the SimLLM class by loading the data and setting up the necessary attributes.
 
         Args:
-            llm_model_name (str): Nombre del modelo de lenguaje a utilizar. Por defecto 'gpt'. Modelos disponibles: gpt, qwen3
-            condition_list (list of str): Lista de condiciones a procesar. Por defecto todas las disponibles.
-            save_queries (bool): Si es True, guarda las queries generadas en los resultados. Por defecto False.
+            llm_model_name (str): Name of the language model to use. Default is 'gpt'. Available models: gpt, qwen3, mistral, gemma
+            condition_list (list of str): List of conditions to process. Default is all available.
+            save_queries (bool): If True, saves the generated queries in the results. Default is False.
         """
         logger.info("Loading data...")
         self.source_articles, self.search_results = load_dataset()
@@ -1385,7 +1216,7 @@ class SimLLM:
         except Exception:
             logger.exception("CSV saving failed")
         logger.info(f"Initializing LLM model: {llm_model_name}...")
-        self.model = LazyLLM(llm_model_name)
+        self.model = LazyLLM(llm_model_name, reasoning_effort=reasoning_effort)
         self.condition_list = condition_list
         self.search_results_processed = {}
         self.search_session_folds = {}
@@ -1425,7 +1256,7 @@ class SimLLM:
             # Save to main dict with timestamp as key
             self.run_dict[get_timestamp()] = aux_dict
 
-    def run_initial_query(self, prompt=None, instructions=None, repetitions=1):
+    def run_initial_query(self, prompt=None, instructions=None, repetitions=1, temperature=0.7):
         if prompt is None:
             logger.info("Initial query prompt is None, skipping...")
         else:
@@ -1435,12 +1266,12 @@ class SimLLM:
                 logger.info(f"Running initial query LLM with {repetitions} repetitions...")
                 logger.info(f"Using prompt: {prompt}")
                 logger.info(f"Using instructions: {instructions}")
-                aux_dict = {"config": {"function": "initial_query_LLM", "repetitions": repetitions, "prompt": prompt, "instructions": instructions}, "metrics":{}}
+                aux_dict = {"config": {"function": "initial_query_LLM", "repetitions": repetitions, "temperature": temperature, "prompt": prompt, "instructions": instructions}, "metrics":{}}
                 for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
                     logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
                     try:
                         search_results = self.search_results_processed[condition]
-                        query_dict = _initial_query_llm(self.model, self.source_articles, prompt=prompt, instructions=instructions, repetitions=repetitions)
+                        query_dict = _initial_query_llm(self.model, self.source_articles, prompt=prompt, instructions=instructions, repetitions=repetitions, temperature=temperature)
                         if self.save_queries:
                             aux_dict["queries"] = query_dict
                         bleu_scores = _calculate_metrics_initial_query(query_dict, search_results)
@@ -1482,7 +1313,7 @@ class SimLLM:
             # Save to main dict with timestamp as key
             self.run_dict[get_timestamp()] = aux_dict
 
-    def run_reformulation(self, prompt=None, instructions=None, repetitions=1):
+    def run_reformulation(self, prompt=None, instructions=None, repetitions=1, temperature=0.7):
         if prompt is None:
             logger.info("Reformulation query prompt is None, skipping...")
         else:
@@ -1492,7 +1323,7 @@ class SimLLM:
                 logger.info(f"Running reformulation LLM with {repetitions} repetitions...")
                 logger.info(f"Using prompt: {prompt}")
                 logger.info(f"Using instructions: {instructions}")
-                aux_dict = {"config": {"function": "reformulation_LLM", "repetitions": repetitions, "prompt": prompt, "instructions": instructions}, "metrics":{}}
+                aux_dict = {"config": {"function": "reformulation_LLM", "repetitions": repetitions, "temperature": temperature, "prompt": prompt, "instructions": instructions}, "metrics":{}}
                 for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
                     logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
                     try:
@@ -1501,7 +1332,7 @@ class SimLLM:
                         first_search_results = search_results[search_results['search_number'] == 0]
                         # Second searches
                         second_search_results = search_results[search_results['search_number'] == 1]
-                        query_dict = _reformulation_llm(self.model, self.source_articles, first_search_results, prompt=prompt, instructions=instructions, repetitions=repetitions)
+                        query_dict = _reformulation_llm(self.model, self.source_articles, first_search_results, prompt=prompt, instructions=instructions, repetitions=repetitions, temperature=temperature)
                         if self.save_queries:
                             aux_dict["queries"] = query_dict
                         bleu_scores = _calculate_metrics_reformulation(query_dict, second_search_results)
@@ -1536,8 +1367,8 @@ class SimLLM:
                 except Exception:
                     logger.exception("Failed computing click distributions from preds")
                 try:
-                # Use clicking preds to run stopping strategy
-                    self.run_stopping(preds, condition)
+                # Use clicking preds to run stopping strategy (attach results to parent aux_dict)
+                    self.run_stopping(preds, condition, parent_aux=aux_dict)
                 except Exception:
                     logger.exception("Stopping LLM run failed")
             except Exception:
@@ -1569,8 +1400,8 @@ class SimLLM:
                 except Exception:
                     logger.exception("Failed computing click distributions from preds")
                 try:
-                # Use clicking preds to run stopping strategy
-                    self.run_stopping(preds, condition)
+                # Use clicking preds to run stopping strategy (attach results to parent aux_dict)
+                    self.run_stopping(preds, condition, parent_aux=aux_dict)
                 except Exception:
                     logger.exception("Stopping LLM run failed")
             except Exception:
@@ -1621,8 +1452,8 @@ class SimLLM:
                     logger.exception("Failed computing click distributions from preds")
 
                 try:
-                # Use clicking preds to run stopping strategy
-                    self.run_stopping(preds, condition)
+                # Use clicking preds to run stopping strategy (attach results to parent aux_dict)
+                    self.run_stopping(preds, condition, parent_aux=aux_dict)
                 except Exception:
                     logger.exception("Stopping LLM run failed")
             except Exception:
@@ -1632,60 +1463,6 @@ class SimLLM:
         if self.enable_notifications:
             notify_end_process("Click-agent", extra_info=aux_dict["metrics"])
 
-    def run_click_agent_free(self, prompt_first=None, prompt_next=None, instructions=None, stop_prompt=None, stop_instructions=None, repetitions=1, temperature=0.7):
-        """
-        Run interactive click LLM with prompt. This will simulate how a user would interactively click. Asking the LLM to decide which click to
-        make based on the presented results. Then the website data will be injected into the context for the next step. The LLM will then
-        decide the next click based on the new context until the it decides to stop (inferring here the stopping point).
-        This method will work at session level (so, calculate the clicks and the stopping point for a given search and user).
-        """
-        logger.info(f"Running interactive click LLM...")
-        if self.enable_notifications:
-            notify_start_process("Click-agent-free")
-        logger.info(f"Temperature: {temperature}")
-        aux_dict = {"config": {"function": "click_agent_llm", "temperature": temperature, "prompt_first": prompt_first, "prompt_next": prompt_next, 
-                               "instructions": instructions, "stop_prompt": stop_prompt, "stop_instructions": stop_instructions,
-                                 "repetitions": repetitions, "number_folds": self.number_folds}, "metrics":{}}
-        aux_dict["preds"] = {}
-        for i, condition in enumerate(self.condition_list):    # Run pipeline for each condition requested
-            logger.info(f"[{i+1}/{len(self.condition_list)}] Running condition: {condition}")
-            try:
-                # Select search results and sessions for condition
-                search_results = self.search_results_processed[condition]
-                folds = self.search_session_folds[condition]
-                metrics_df, preds = _click_agent_llm_free_choice(self.model,
-                                        search_results=search_results,
-                                        source_articles=self.source_articles,
-                                        folds=folds,
-                                        prompt_first=prompt_first,
-                                        prompt_next=prompt_next,
-                                        instructions=instructions,
-                                        stop_prompt=stop_prompt,
-                                        stop_instructions=stop_instructions,
-                                        repetitions=repetitions,
-                                        temperature=temperature)
-                logger.info(metrics_df)
-                metrics_dict = {row["Mode"]: {k: v for k, v in row.items() if k != "Mode"} for row in metrics_df.to_dict(orient="records")}
-                aux_dict["metrics"][condition] = metrics_dict
-                # Compute click distributions and add to metrics
-                try:
-                    click_distributions = compute_click_distributions(preds)
-                    # Save click distributions outside of "metrics" under a dedicated key
-                    aux_dict.setdefault("click_distributions", {})[condition] = click_distributions
-                except Exception:
-                    logger.exception("Failed computing click distributions from preds")
-
-                try:
-                # Use clicking preds to run stopping strategy
-                    self.run_stopping(preds, condition)
-                except Exception:
-                    logger.exception("Stopping LLM run failed")
-            except Exception:
-                logger.exception("Agent Click LLM run failed")
-        # Save to main dict with timestamp as key
-        self.run_dict[get_timestamp()] = aux_dict
-        if self.enable_notifications:
-            notify_end_process("Click-agent-free", extra_info=aux_dict["metrics"])
 
     def run_stopping_baseline(self, grid_search=[1,2,5,10]):
         logger.info(f"Running stopping grid search...")
@@ -1708,7 +1485,7 @@ class SimLLM:
         # Save to main dict with timestamp as key
         self.run_dict[get_timestamp()] = aux_dict
 
-    def run_stopping(self, preds, condition):
+    def run_stopping(self, preds, condition, parent_aux=None):
         """
         Run stopping LLM based on clicking predictions.
         """
@@ -1718,11 +1495,16 @@ class SimLLM:
             metrics_df = _stopping_llm(preds)
             logger.info(metrics_df)
             metrics_dict = {row["Mode"]: {k: v for k, v in row.items() if k != "Mode"} for row in metrics_df.to_dict(orient="records")}
-            aux_dict["metrics"][condition] = metrics_dict
+            # If a parent aux dict is provided (e.g. click runs), attach stopping metrics under a dedicated key
+            if parent_aux is not None:
+                parent_aux.setdefault("stopping", {})[condition] = metrics_dict
+            else:
+                aux_dict["metrics"][condition] = metrics_dict
         except Exception:
             logger.exception("Stopping LLM run failed")
-        # Save to main dict with timestamp as key
-        self.run_dict[get_timestamp()] = aux_dict
+        # Only save a standalone run if not attached to a parent aux dict
+        if parent_aux is None:
+            self.run_dict[get_timestamp()] = aux_dict
 
     def run_stopping_prompt(self, prompt, instructions, repetitions=1, temperature=0.7):
         """
@@ -1754,6 +1536,9 @@ class SimLLM:
                     self.run_dict[timestamp]["metrics"] = add_means(content["metrics"])
                 if "metrics_train" in content:
                     self.run_dict[timestamp]["metrics_train"] = add_means(content["metrics_train"])
+                # Also compute mean across conditions for stopping results when present
+                if "stopping" in content:
+                    self.run_dict[timestamp]["stopping"] = add_means(content["stopping"])
         except Exception:
             logger.exception("Mean computation failed")
         try:

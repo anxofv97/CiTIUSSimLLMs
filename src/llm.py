@@ -10,38 +10,48 @@ from openai_harmony import (
     Message,
     Role,
     SystemContent,
-    DeveloperContent
+    DeveloperContent,
+    ReasoningEffort
 )
+from datetime import datetime
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 logger = logging.getLogger(__name__)
 
 class LazyLLM:
     """
-    Clase simple para usar un LLM con carga perezosa.
-    Solo acepta:
-      - prompt: el texto del usuario
-      - instructions: instrucciones de sistema (opcional)
+    Simple class to use an LLM with lazy loading.
 
-    Soporta dos modelos (seleccionados por `model_name`):
-      - "gpt": usa openai/gpt-oss-20b y el encoding de Harmony
-      - "qwen3": usa Qwen/Qwen3-4B-Instruct-2507
+    Supports four models (selected by `model_name`):
+      - "gpt": uses openai/gpt-oss-20b and the Harmony encoding
+      - "qwen3": uses Qwen/Qwen3-4B-Instruct-2507
+      - "mistral": uses mistralai/Mistral-7B-Instruct-v0.3
+      - "gemma": uses google/gemma-3-1b-it
+
     """
-    def __init__(self, model_name: str = "gpt", device: Optional[str] = None):
+    def __init__(self, model_name: str = "gpt", device: Optional[str] = None, reasoning_effort: str = "medium"):
         self.model_name = model_name
         self.device = device if device else ("cuda" if torch.cuda.is_available() else "cpu")
         self.model = None
         self.tokenizer = None
-        self.encoding = None  # solo para gpt
+        # GPT only
+        self.encoding = None  
+        self.reasoning_enum = None
+        if reasoning_effort == "low":
+            self.reasoning_enum = ReasoningEffort.LOW
+        elif reasoning_effort == "medium":
+            self.reasoning_enum = ReasoningEffort.MEDIUM
+        else:
+            self.reasoning_enum = ReasoningEffort.HIGH
 
-        # Historias de conversación
+        # Conversation histories
         self._gpt_history: List[Message] = []
         self._qwen_history: List[dict] = []
         self._mistral_history: List[dict] = []
         self._gemma_history: List[dict] = []
 
     def _initialize_model(self):
-        """Carga tokenizer y modelo en memoria"""
+        """Load tokenizer and model into memory"""
         if self.model_name == "gpt":
             model_name_hf = "openai/gpt-oss-20b"
             print(f"Loading model {model_name_hf} in {self.device}...")
@@ -78,6 +88,7 @@ class LazyLLM:
                 offload_state_dict=True
             )
         elif self.model_name == "gemma":
+            # For gemma usage, a HuggingFace token is required (also, the account associated with the token must have accepted T&Cs for the model)
             try:
                 hf_token = os.environ.get("HF_TOKEN")
             except Exception:
@@ -98,15 +109,15 @@ class LazyLLM:
 
     def reset_conversation(self, instructions: Optional[str] = None):
         """
-        Reinicia/establece el estado de la conversación.
+        Reset/set the conversation state.
 
         Args:
-            instructions: texto de instrucciones del sistema (opcional)
+            instructions: system instructions text (optional)
         """
         if self.model_name == "gpt":
             self._gpt_history = []
-            # Añadimos SystemContent base. Si hay instrucciones, las agregamos como DeveloperContent
-            self._gpt_history.append(Message.from_role_and_content(Role.SYSTEM, SystemContent.new()))
+            # Add base SystemContent. If there are instructions, add them as DeveloperContent
+            self._gpt_history.append(Message.from_role_and_content(Role.SYSTEM, SystemContent.new().with_reasoning_effort(self.reasoning_enum)))
             if instructions:
                 self._gpt_history.append(
                     Message.from_role_and_content(
@@ -116,17 +127,15 @@ class LazyLLM:
                 )
         elif self.model_name == "qwen3":
             self._qwen_history = []
-            # qwen3: añade instrucciones del sistema si las hay
+            # add system instructions if any
             if instructions:
                 self._qwen_history.append({"role": "system", "content": instructions})
         elif self.model_name == "mistral":
             self._mistral_history = []
-            # mistral: almacenamos instrucciones del sistema si las hay
             if instructions:
                 self._mistral_history.append({"role": "system", "content": instructions})
         elif self.model_name == "gemma":
             self._gemma_history = []
-            # gemma: almacenamos instrucciones del sistema si las hay
             if instructions:
                 self._gemma_history.append({"role": "system", "content": instructions})
 
@@ -139,39 +148,39 @@ class LazyLLM:
         keep_history: bool = False
     ) -> Tuple[str, str]:
         """
-        Envía un prompt al modelo.
+        Sends a prompt to the model.
 
         Args:
-            prompt: prompt del usuario
-            instructions: instrucciones del sistema (opcional) — si se pasa y no hay historia persistente, se usarán
-            max_new_tokens: longitud máxima de generación
-            temperature: temperatura de muestreo
-            keep_history: si True, la respuesta se añade al historial interno
+            prompt: user prompt
+            instructions: system instructions (optional) — if passed and there is no persistent history, they will be used
+            max_new_tokens: maximum generation length
+            temperature: sampling temperature
+            keep_history: if True, the response is added to the internal history
 
         Returns:
             (raw_full_response, final_message_text)
         """
-        # Cargar modelo si no está cargado
+        # Load model if not already loaded
         if self.model is None or self.tokenizer is None:
             self._initialize_model()
 
         if self.model_name == "gpt":
-            # Si queremos mantener historial y aún no hay historial inicial, inicializarlo usando
-            # las instrucciones persistentes o las instrucciones pasadas en esta llamada.
+            # If we want to keep history and there is no initial history, initialize it using
+            # persistent instructions or the instructions passed in this call.
             if keep_history and len(self._gpt_history) == 0:
-                # preferir instrucciones persistentes; si no, usar las instrucciones de esta llamada
+                # prefer persistent instructions; if not, use the instructions from this call
                 self.reset_conversation(instructions)
 
-            # Construir conversación efímera o desde el historial
+            # Build ephemeral conversation or from history
             if not keep_history:
                 if not instructions:
                     convo = Conversation.from_messages([
-                        Message.from_role_and_content(Role.SYSTEM, SystemContent.new()),
+                        Message.from_role_and_content(Role.SYSTEM, SystemContent.new().with_reasoning_effort(self.reasoning_enum)),
                         Message.from_role_and_content(Role.USER, prompt)
                     ])
                 else:
                     convo = Conversation.from_messages([
-                        Message.from_role_and_content(Role.SYSTEM, SystemContent.new()),
+                        Message.from_role_and_content(Role.SYSTEM, SystemContent.new().with_reasoning_effort(self.reasoning_enum)),
                         Message.from_role_and_content(
                             Role.DEVELOPER,
                             DeveloperContent.new().with_instructions(instructions)
@@ -181,11 +190,14 @@ class LazyLLM:
             else:   # Keep_history
                 if instructions:
                     self._gpt_history.append(Message.from_role_and_content(Role.DEVELOPER, DeveloperContent.new().with_instructions(instructions)))
-                # Añadir mensaje del usuario al historial y reconstruir
+                # Add user message to history and rebuild
                 self._gpt_history.append(Message.from_role_and_content(Role.USER, prompt))
                 convo = Conversation.from_messages(self._gpt_history)
 
-            # Renderizar conversación usando el encoding Harmony
+            logger.info("Starting inference with GPT model...")
+            start_time = datetime.now()
+
+            # Render conversation using Harmony encoding
             prefill_ids = self.encoding.render_conversation_for_completion(convo, Role.ASSISTANT)
             stop_token_ids = self.encoding.stop_tokens_for_assistant_actions()
 
@@ -198,10 +210,12 @@ class LazyLLM:
                 temperature=temperature,
                 do_sample=False,
             )
-
-            # Log: número de tokens de entrada y de tokens generados
+            end_time = datetime.now()
+            processing_time = (end_time - start_time).total_seconds()
+            logger.info(f"Inference completed in {processing_time:.2f} seconds")
+            # Log: number of input tokens and generated tokens
             try:
-                # total tokens en la salida (manejar posibles shapes)
+                # total tokens in the output (handle possible shapes)
                 total_tokens = outputs.shape[1] if outputs.dim() == 2 else outputs.shape[0]
                 input_tokens = input_ids.shape[1] if input_ids.dim() == 2 else input_ids.numel()
                 generated_tokens = max(0, total_tokens - input_tokens)
@@ -212,7 +226,7 @@ class LazyLLM:
             generated_ids = outputs[0]
             response = self.tokenizer.decode(generated_ids, skip_special_tokens=False)
 
-            # Extraer el mensaje final del asistente
+            # Extract the final assistant message
             match = re.search(r"<\|channel\|>final<\|message\|>(.*?)(<\|return\|>|$)", response, re.DOTALL)
             if match:
                 final_message = match.group(1).strip()
@@ -222,7 +236,7 @@ class LazyLLM:
                 logger.error("Final message not found in model response.")
             logger.debug(f"Model response: {response}")
 
-            # Añadir la respuesta al historial si corresponde
+            # Add the response to history if applicable
             if keep_history:
                 try:
                     self._gpt_history.append(Message.from_role_and_content(Role.ASSISTANT, final_message))
@@ -231,23 +245,21 @@ class LazyLLM:
             return response, final_message
 
         elif self.model_name == "qwen3":  # qwen3
-            # Si keep_history y no hay historia, inicializar
+            # If keep_history and no history, initialize
             if keep_history and len(self._qwen_history) == 0:
                 self.reset_conversation(instructions)
-            # Preparar mensajes (efímero o persistente)
+            # Prepare messages (ephemeral or persistent)
             if keep_history:
-                # no mutamos la historia si se quiere sólo un override temporal:
+                # do not mutate history if only a temporary override is desired:
                 if instructions:
-                    # construir una copia temporal de la historia donde garantizamos
-                    # que el system override está en primera posición
+                    # build a temporary copy of the history with overridden system instructions
                     non_system = [m for m in self._qwen_history if m.get("role") != "system"]
                     temp_messages = [{"role": "system", "content": instructions}] + non_system
                     temp_messages.append({"role": "user", "content": prompt})
                     messages = temp_messages
-                    # además, si quieres conservar la llamada en historial, añadimos user+assistant luego
                     self._qwen_history.append({"role": "user", "content": prompt})
                 else:
-                    # comportamiento normal: usar la historia como está
+                    # normal behavior: use history as is
                     self._qwen_history.append({"role": "user", "content": prompt})
                     messages = list(self._qwen_history)
             else:
@@ -256,6 +268,9 @@ class LazyLLM:
                     msgs.append({"role": "system", "content": instructions})
                 msgs.append({"role": "user", "content": prompt})
                 messages = msgs
+
+            logger.info("Starting inference with Qwen3 model...")
+            start_time = datetime.now()
 
             chat_prompt = self.tokenizer.apply_chat_template(
                 messages,
@@ -266,7 +281,7 @@ class LazyLLM:
 
             inputs = self.tokenizer(chat_prompt, return_tensors="pt").to(self.model.device)
 
-            # Cuenta de tokens de entrada para qwen3
+            # Count input tokens for qwen3
             try:
                 input_tokens = inputs["input_ids"].shape[1]
             except Exception:
@@ -279,12 +294,16 @@ class LazyLLM:
                 temperature=temperature,
                 top_p=0.9
             )
-            
-            # Log: número de tokens de entrada y de tokens generados (qwen3)
+
+            end_time = datetime.now()
+            processing_time = (end_time - start_time).total_seconds()
+            logger.info(f"Inference completed in {processing_time:.2f} seconds")
+
+            # Log: number of input tokens and generated tokens (qwen3)
             try:
                 total_tokens = outputs.shape[1] if outputs.dim() == 2 else outputs.shape[0]
                 if input_tokens is None:
-                    # fallback: calcular start_idx para estimar tokens generados
+                    # fallback: calculate start_idx to estimate generated tokens
                     start_idx = inputs["input_ids"].shape[1]
                     generated_tokens = max(0, total_tokens - start_idx)
                     logger.info(f"[qwen3] input tokens=unknown (fallback start_idx={start_idx}), generated tokens={generated_tokens}")
@@ -303,20 +322,19 @@ class LazyLLM:
             
             return chat_prompt + generated_text, generated_text
         elif self.model_name == "mistral":
-            # Si keep_history y no hay historia, inicializar
+            # If keep_history and no history, initialize
             if keep_history and len(self._mistral_history) == 0:
                 self.reset_conversation(instructions)
             if keep_history:
-                # Si se pasa instructions, construir copia temporal con override de system
+                # If instructions are passed, build temporary copy with system override
                 if instructions:
                     non_system = [m for m in self._mistral_history if m.get("role") != "system"]
                     temp_messages = [{"role": "system", "content": instructions}] + non_system
                     temp_messages.append({"role": "user", "content": prompt})
                     messages = temp_messages
-                    # añadimos el user a la historia persistente si queremos conservar la llamada
                     self._mistral_history.append({"role": "user", "content": prompt})
                 else:
-                    # comportamiento normal: usar la historia como está
+                    # normal behavior: use history as is
                     self._mistral_history.append({"role": "user", "content": prompt})
                     messages = list(self._mistral_history)
             else:
@@ -325,6 +343,9 @@ class LazyLLM:
                     msgs.append({"role": "system", "content": instructions})
                 msgs.append({"role": "user", "content": prompt})
                 messages = msgs
+
+            logger.info("Starting inference with Mistral model...")
+            start_time = datetime.now()
 
             chat_prompt = self.tokenizer.apply_chat_template(
                 messages,
@@ -335,7 +356,7 @@ class LazyLLM:
 
             inputs = self.tokenizer(chat_prompt, return_tensors="pt").to(self.model.device)
 
-            # Cuenta de tokens de entrada para mistral
+            # Count input tokens for mistral
             try:
                 input_tokens = inputs["input_ids"].shape[1]
             except Exception:
@@ -349,7 +370,11 @@ class LazyLLM:
                 top_p=0.9
             )
 
-            # Log: número de tokens de entrada y de tokens generados (mistral)
+            end_time = datetime.now()
+            processing_time = (end_time - start_time).total_seconds()
+            logger.info(f"Inference completed in {processing_time:.2f} seconds")
+
+            # Log: number of input tokens and generated tokens (mistral)
             try:
                 total_tokens = outputs.shape[1] if outputs.dim() == 2 else outputs.shape[0]
                 if input_tokens is None:
@@ -372,7 +397,7 @@ class LazyLLM:
 
             return chat_prompt + generated_text, generated_text
         elif self.model_name == "gemma":
-            # Soporte básico para google/gemma-3-1b-it
+            # Basic support for google/gemma-3-1b-it
             if keep_history and len(self._gemma_history) == 0:
                 self.reset_conversation(instructions)
 
@@ -392,8 +417,11 @@ class LazyLLM:
                     msgs.append({"role": "system", "content": instructions})
                 msgs.append({"role": "user", "content": prompt})
                 messages = msgs
+            
+            logger.info("Starting inference with Gemma model...")
+            start_time = datetime.now()
 
-            # Intentar usar plantilla de chat del tokenizer si existe, si no, fallback simple
+            # Try to use chat template from tokenizer if exists, otherwise simple fallback
             try:
                 chat_prompt = self.tokenizer.apply_chat_template(
                     messages,
@@ -401,7 +429,7 @@ class LazyLLM:
                     add_generation_prompt=True
                 )
             except Exception:
-                # Fallback: concatenar roles de forma simple
+                # Fallback: simply concatenate roles
                 parts = []
                 for m in messages:
                     parts.append(f"{m.get('role', 'user').upper()}: {m.get('content', '')}")
@@ -424,6 +452,10 @@ class LazyLLM:
                 temperature=temperature,
                 top_p=0.9
             )
+            
+            end_time = datetime.now()
+            processing_time = (end_time - start_time).total_seconds()
+            logger.info(f"Inference completed in {processing_time:.2f} seconds")
 
             try:
                 total_tokens = outputs.shape[1] if outputs.dim() == 2 else outputs.shape[0]

@@ -30,11 +30,11 @@ USER_AGENTS = [
 DEFAULT_TIMEOUT = 15  # segundos
 MAX_RETRIES = 3
 
-# Lista de proxies (si tienes). Déjalo vacío si no usas proxies.
+# List of proxies (if you have any). Leave empty if you don't use proxies.
 PROXIES = []
 
 # ----------------------------
-# UTIL - sesión requests con reintentos
+# UTIL - requests session with retries
 # ----------------------------
 def requests_session_with_retries(timeout=DEFAULT_TIMEOUT):
     s = requests.Session()
@@ -50,7 +50,7 @@ def requests_session_with_retries(timeout=DEFAULT_TIMEOUT):
     return s
 
 # ----------------------------
-# Fase 1: intento con requests estándar
+# Phase 1: attempt with standard requests
 # ----------------------------
 def fetch_requests(url: str, proxies: Optional[List[str]] = None, timeout=DEFAULT_TIMEOUT) -> Optional[str]:
     s = requests_session_with_retries(timeout)
@@ -65,7 +65,7 @@ def fetch_requests(url: str, proxies: Optional[List[str]] = None, timeout=DEFAUL
         return None
 
 # ----------------------------
-# Fase 2: cloudscraper (Cloudflare simple)
+# Phase 2: cloudscraper (Cloudflare simple)
 # ----------------------------
 def fetch_cloudscraper(url: str, timeout=DEFAULT_TIMEOUT) -> Optional[str]:
     try:
@@ -77,12 +77,12 @@ def fetch_cloudscraper(url: str, timeout=DEFAULT_TIMEOUT) -> Optional[str]:
         return None
 
 # ----------------------------
-# Extracción de texto principal
+# Main text extraction
 # ----------------------------
 def clean_text(text: str) -> str:
     """
-    Normaliza, unescapea entidades HTML, elimina caracteres de control
-    y colapsa espacios y nuevas líneas para obtener texto legible.
+    Normalizes, unescapes HTML entities, removes control characters,
+    and collapses spaces and newlines to obtain readable text.
     """
     if not text:
         return ""
@@ -130,14 +130,14 @@ def clean_text(text: str) -> str:
 
 def extract_text(html_content: str, url: Optional[str] = None) -> str:
     """
-    Extrae texto principal intentando con trafilatura primero. Si falla,
-    hace un fallback por DOM con BeautifulSoup y aplica `clean_text`.
-    Esta versión no contiene heurísticas ni eliminación especial de banners.
+    Extracts main text trying trafilatura first. If it fails,
+    falls back to DOM parsing with BeautifulSoup and applies `clean_text`.
+    This version does not contain heuristics or special banner removal.
     """
     if not html_content:
         return ""
 
-    # Intento principal con trafilatura
+    # Main attempt with trafilatura
     try:
         downloaded = trafilatura.extract(html_content, url=url, include_tables=False)
         if downloaded and downloaded.strip():
@@ -145,13 +145,13 @@ def extract_text(html_content: str, url: Optional[str] = None) -> str:
     except Exception:
         pass
 
-    # Fallback: parsear DOM y construir texto a partir de títulos/párrafos/listas
+    # Fallback: parse DOM and build text from headings/paragraphs/lists
     try:
         soup = BeautifulSoup(html_content, "html.parser")
     except Exception:
         return clean_text(html_content)
 
-    # eliminar elementos no deseados
+    # remove unwanted elements
     for tag in soup(["script", "style", "noscript", "header", "footer", "svg", "iframe", "form", "input", "button", "nav", "aside"]):
         tag.decompose()
 
@@ -179,8 +179,8 @@ def extract_text(html_content: str, url: Optional[str] = None) -> str:
 
 def fetch_youtube(url: str) -> Optional[str]:
     """
-    Extrae título, descripción y subtítulos automáticos (si hay) usando yt-dlp.
-    Requiere: pip install yt-dlp
+    Extract title, description and automatic captions (if available) using yt-dlp.
+    Requires: pip install yt-dlp
     """
 
     try:
@@ -198,11 +198,11 @@ def fetch_youtube(url: str) -> Optional[str]:
     if desc:
         parts.append(desc)
 
-    # intentar bajar subtítulos automáticos si existen (automatic_captions o subtitles)
+    # attempt to download automatic captions if they exist (automatic_captions or subtitles)
     caps = info.get("automatic_captions") or info.get("subtitles")
     if caps and isinstance(caps, dict):
         try:
-            # coger el primer idioma y primer formato disponible
+            # take the first language and first available format
             lang = next(iter(caps.keys()))
             formats = caps.get(lang) or []
             if formats:
@@ -210,7 +210,7 @@ def fetch_youtube(url: str) -> Optional[str]:
                 if cap_url:
                     r = requests.get(cap_url, timeout=15)
                     if r.ok and r.text:
-                        # quitar timestamps/vtt -> quedarnos con líneas de texto
+                        # remove timestamps/vtt -> keep only text lines
                         lines = []
                         for ln in r.text.splitlines():
                             if re.match(r'^\d+$', ln):  # cue numbers
@@ -224,7 +224,7 @@ def fetch_youtube(url: str) -> Optional[str]:
                         if lines:
                             parts.append("\n\nCaptions:\n\n" + "\n".join(lines))
         except Exception:
-            # no crítico; seguir con lo que tengamos
+            # not critical; continue with what we have
             pass
 
     if not parts:
@@ -233,19 +233,19 @@ def fetch_youtube(url: str) -> Optional[str]:
 
 
 # ----------------------------
-# Pipeline: intenta varios métodos en orden (síncrono)
+# Pipeline: tries multiple methods in order (synchronous)
 # ----------------------------
 def fetch_with_fallback(url: str, use_proxies: bool = bool(PROXIES)) -> dict:
     result = {"url": url, "method": None, "text": None, "error": None}
 
-    # manejo especial para YouTube antes de renderizar JS completo
+    # special handling for YouTube before full JS rendering
     if re.search(r'(?:youtu\.be|youtube\.com)', url, re.I):
         ytxt = fetch_youtube(url)
         if ytxt:
             result["method"] = "yt-dlp"
             result["text"] = ytxt
             return result
-        # si yt-dlp no devuelve nada útil, seguimos con los otros métodos
+        # if yt-dlp does not return useful content, continue with other methods
 
     html = fetch_requests(url, proxies=PROXIES if use_proxies else None)
     if html:
@@ -263,7 +263,7 @@ def fetch_with_fallback(url: str, use_proxies: bool = bool(PROXIES)) -> dict:
     return result
 
 # ----------------------------
-# Ejecución para lista de URLs (sencilla, secuencial)
+# Run for list of URLs (simple, sequential)
 # ----------------------------
 def main(urls: List[str]) -> List[dict]:
     results = []
@@ -277,20 +277,20 @@ def main(urls: List[str]) -> List[dict]:
                 res = {"url": url, "method": None, "text": None, "error": str(e)}
             results.append(res)
 
-            # Actualiza progreso y muestra método (si se conoce)
+            # Update progress and show method (if known)
             progress.update(1)
             method = res.get("method") or ("ERR" if res.get("error") else "unknown")
             try:
                 progress.set_description(f"Scraping {i}/{total}")
                 progress.set_postfix_str(f"method={method}")
             except Exception:
-                # no crítico, ignorar si la terminal no soporta algo
+                # non-critical, ignore if terminal doesn't support something
                 pass
 
     return results
 
 # ----------------------------
-# Guardar resultados
+# Save results
 # ----------------------------
 def save_results(results: List[dict], outdir="scraped_pages"):
     outdir_p = Path(outdir)
@@ -309,13 +309,13 @@ def save_results(results: List[dict], outdir="scraped_pages"):
         text = r.get("text")
 
         if text:
-            # Éxito: guardamos el texto en disco y ponemos el método real (o "unknown")
+            # Success: save the text to disk and set the actual method (or "unknown")
             filename.write_text(text, encoding="utf-8")
             success_count += 1
             method_field = original_method or "unknown"
             file_path = str(filename)
         else:
-            # Fallo: no guardamos ningún archivo, marcamos method como "FAIL" en el índice
+            # Failure: don't save a file, mark method as "FAIL" in the index
             method_field = "FAIL"
             file_path = None
             error_count += 1
@@ -345,7 +345,7 @@ def save_results(results: List[dict], outdir="scraped_pages"):
     print(f"Saved {success_count} files to {outdir_p} ( {len(results)} URLs processed, {error_count} failed )")
 
 # ----------------------------
-# PUNTO DE ENTRADA
+# ENTRY POINT
 # ----------------------------
 if __name__ == "__main__":
     _, df = load_dataset()
@@ -355,8 +355,6 @@ if __name__ == "__main__":
         print("Error: no se encontró la columna 'url' en el DataFrame devuelto por load_dataset().")
         raise
 
-    # Ejecuta el pipeline de forma secuencial (sin concurrencia)
+    # Run the pipeline sequentially
     results = main(urls)
     save_results(results)
-
-# OJO! Youtube y Yahoo no sacan bien el texto

@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Optional
 import json
 
-# Asumimos que el directorio del proyecto es el padre de `src/`
+# We assume the project directory is the parent of `src/`
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 def _resolve_outdir(outdir: str) -> Path:
@@ -13,9 +13,9 @@ def _resolve_outdir(outdir: str) -> Path:
 
 def read_scraped_text_for_url(url: str, outdir: str = "scraped_pages", encoding: str = "utf-8") -> Optional[str]:
     """
-    Busca en `outdir/index.json` la entrada para `url` y devuelve el contenido del
-    fichero guardado (string) si existe y es legible. Si no, devuelve None.
-    - outdir: puede ser relativo (resuelto respecto a la raiz del proyecto).
+    Searches in `outdir/index.json` for the entry for `url` and returns the content of the
+    saved file (string) if it exists and is readable. If not, returns None.
+    - outdir: can be relative (resolved with respect to the project root).
     """
     if not url:
         return None
@@ -39,7 +39,7 @@ def read_scraped_text_for_url(url: str, outdir: str = "scraped_pages", encoding:
             p = (outdir_p / p.name).resolve()
         return p if p.exists() else None
 
-    # 1) Coincidencia exacta
+    # 1) Exact match
     for entry in results:
         if entry.get("url") == url:
             candidate = _resolve_file_path(entry.get("file"))
@@ -49,7 +49,7 @@ def read_scraped_text_for_url(url: str, outdir: str = "scraped_pages", encoding:
                 except Exception:
                     return None
 
-    # 2) Coincidencia con/ sin slash final
+    # 2) Match with/without trailing slash
     url_alt = url.rstrip("/") if url.endswith("/") else url + "/"
     for entry in results:
         if entry.get("url") == url_alt:
@@ -60,7 +60,7 @@ def read_scraped_text_for_url(url: str, outdir: str = "scraped_pages", encoding:
                 except Exception:
                     return None
 
-    # 3) Búsqueda tolerante por substring
+    # 3) Substring tolerant search
     for entry in results:
         entry_url = entry.get("url") or ""
         if url in entry_url or entry_url in url:

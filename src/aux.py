@@ -82,21 +82,21 @@ def add_means(metrics_dict: dict):
     suma = defaultdict(float)
     count = 0
 
-    # Recorremos todos los modos excepto "mean"
+    # Iterate over all modes except "mean"
     for mode, data in metrics_dict.items():
         if mode == "mean":
             continue
-        for metric_name, metric_values in data.items():  # por ejemplo "BLEU"
+        for metric_name, metric_values in data.items():  # for example "BLEU"
             for key, value in metric_values.items():
                 suma[(metric_name, key)] += value
         count += 1
 
-    # Calculamos la media
+    # Calculate the mean
     media = defaultdict(dict)
     for (metric_name, key), total in suma.items():
         media[metric_name][key] = total / count
 
-    # Añadimos el modo "mean"
+    # Add the "mean" mode
     metrics_dict["mean"] = dict(media)
 
     return metrics_dict
@@ -136,7 +136,7 @@ def save_results_csv(data, output_dir="./data_out"):
                     rows.append(row)
         if rows:
             df = pd.DataFrame(rows)
-            # Limpia el timestamp para usarlo en el nombre del archivo
+            # Clean the timestamp to use it in the file name
             safe_timestamp = timestamp.replace(":", "-").replace(" ", "_")
             csv_path = os.path.join(output_dir, f"results_{safe_timestamp}.csv")
             df.to_csv(csv_path, index=False)
