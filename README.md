@@ -13,7 +13,7 @@ Models downloaded via Hugging Face Transformers will be stored in ~/.cache/huggi
 ## Instalation
 
 ```bash
-git clone https://gitlab.citius.gal/anxo.fernandez/Sim-llms.git
+git clone REPOSITORY URL
 cd sim-llms
 (OPTIONAL) python3 -m venv ENV_NAME
 (OPTIONAL) source ENV_NAME/bin/activate

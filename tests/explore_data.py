@@ -33,17 +33,17 @@ def test_urls():
         except requests.exceptions.RequestException:
             return False
 
-    activas = 0
-    inactivas = 0
+    active = 0
+    not_active = 0
 
     for i, url in enumerate(urls, start=1):
         if check_url_status(url):
-            print(f"{i}. {url} -> Activa")
-            activas += 1
+            print(f"{i}. {url} -> Active")
+            active += 1
         else:
-            print(f"{i}. {url} -> No activa")
-            inactivas += 1
+            print(f"{i}. {url} -> Not active")
+            not_active += 1
 
-    print("\nResumen:")
-    print(f"URLs activas: {activas}")
-    print(f"URLs inactivas: {inactivas}")
+    print("\Summary:")
+    print(f"Active URLs: {active}")
+    print(f"Not active URLs: {not_active}")
