@@ -25,7 +25,7 @@ def test_urls():
         headers = {"User-Agent": "Mozilla/5.0"}  # Evita bloqueos simples
         try:
             response = requests.get(url, headers=headers, timeout=10, allow_redirects=True)
-            # Consideramos activa si el código está entre 200 y 399
+            # Consider it active if the status code is between 200 and 399
             if 200 <= response.status_code < 400:
                 return True
             else:

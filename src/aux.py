@@ -50,7 +50,6 @@ def calculate_metrics(selection_dict, ref_dict):
     """
     Calculate BLEU for selections vs references.
     """
-    # Calcula BLEU
     bleu_scores = {}
     smoothie = SmoothingFunction().method1
     for mode in selection_dict:

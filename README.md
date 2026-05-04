@@ -10,7 +10,7 @@ Models downloaded via Hugging Face Transformers will be stored in ~/.cache/huggi
 - Dependencies listed on `requirements.txt`
 - (OPTIONAL) HF_TOKEN if using gemma model
 
-## Instalation
+## Installation
 
 ```bash
 git clone REPOSITORY URL
@@ -21,6 +21,9 @@ pip install -r requirements.txt
 export HF_TOKEN=TOKEN_VALUE
 ```
 Note: For gemma usage, a HuggingFace token (HF_TOKEN) is required (also, the account associated with the token must have accepted T&Cs for the model)
+
+## Dataset
+Dataset should be put in *user_study_data* folder. It was obtained upon request to Elsweiler et al. so we can't publish it here.
 
 ## Configuration for gpt-oss use
 To avoid memory crashes.
@@ -35,31 +38,17 @@ Run the main script:
 python3 main.py
 ```
 
-To run the exact code in the SIGIR paper, run the following script:
+To run the exact code in the CIKM paper, run the following script:
 ```bash
-python3 main_sigir.py
+python3 main_CIKM.py
 ```
 
-## Project structure
-
+You can also use the corresponding SLURM scripts for both modes:
+```bash
+sbatch slurm.sh
 ```
-sim-llms/
-├── scraped_pages/
-├── src/
-│   ├── aux.py
-│   ├── llm.py
-│   ├── notify.py
-│   ├── read_scraped.py
-│   └── sim.py
-├── user_study_data/
-├── logging_config.json
-├── main_sigir.py
-├── main.py
-├── prompts.py
-├── README.md
-├── scrape_pages.py
-├── slurm.sh
-└── requirements.txt
+```bash
+sbatch slurm_CIKM.sh
 ```
 
 ## License

@@ -15,7 +15,6 @@ from tqdm import tqdm
 from yt_dlp import YoutubeDL
 from src.sim import load_dataset
 
-# Playwright síncrono
 from playwright.sync_api import sync_playwright
 
 # ----------------------------
@@ -107,7 +106,6 @@ def clean_text(text: str) -> str:
             cleaned_lines.append("")  # keep paragraph breaks
             continue
         low = ln.lower()
-        # heurísticas simples para eliminar menús / botones típicos
         if len(ln) < 30 and (low.startswith("home") or low.startswith("menu") or
                              low.startswith("buscar") or low.startswith("subscribe") or
                              low.startswith("follow") or low.startswith("share") or
@@ -349,10 +347,11 @@ def save_results(results: List[dict], outdir="scraped_pages"):
 # ----------------------------
 if __name__ == "__main__":
     _, df = load_dataset()
+    print(f"Dataset loaded with {len(df)} entries.")
     try:
         urls = df['url'].tolist()
     except Exception as e:
-        print("Error: no se encontró la columna 'url' en el DataFrame devuelto por load_dataset().")
+        print("Error: url column not found in dataset", str(e))
         raise
 
     # Run the pipeline sequentially

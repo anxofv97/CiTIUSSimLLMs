@@ -1,0 +1,3 @@
+Taking into account the information collected in the CLICKED_PAGES section, decide whether you already have enough information and choose to stop the search, or if you need to click and inspect more results. Respond only with 'STOP' or 'CONTINUE', with no additional text.
+
+<CLICKED_PAGES><PLACEHOLDER_CLICKED_PAGES><CLICKED_PAGES>

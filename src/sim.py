@@ -542,7 +542,7 @@ def _click_baseline(folds, repetitions=1):
 
     results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []} 
             for name in click_models.keys()}
-    preds = {name: {"y_true": [], "y_pred": []} for name in click_models.keys()}
+    preds = {name: {"y_true": [], "y_pred": [], "sessions": []} for name in click_models.keys()}
 
     for i, fold in enumerate(folds.values()):
         train_sessions = fold["train_sessions"]
@@ -553,7 +553,7 @@ def _click_baseline(folds, repetitions=1):
 
             acc_list, prec_list, rec_list, f1_list = [], [], [], []
 
-            for session in test_sessions:
+            for session, sess_id in zip(test_sessions, fold.get("test_session_ids", [])):
                 probs = model.get_full_click_probs(session)
                 y_true = [sr.click for sr in session.web_results]
 
@@ -604,7 +604,7 @@ def _click_llm(model, search_results, source_articles, folds, prompt, instructio
             for name in mode_column_map.keys()}
 
     # Save preds to be used later in stopping
-    preds = {name: {"y_true": [], "y_pred": []} for name in mode_column_map.keys()}
+    preds = {name: {"y_true": [], "y_pred": [], "sessions": []} for name in mode_column_map.keys()}
 
     for i, fold in enumerate(folds.values()):
         logger.info(f"Fold {i+1}/{len(folds)}: Test sessions: {len(fold['test_sessions'])}")
@@ -643,6 +643,15 @@ def _click_llm(model, search_results, source_articles, folds, prompt, instructio
                     # y_true: the true click values for the n_results results
                     y_true = group.sort_values("position")["visited"].head(n_results).tolist()
 
+                    # session-level metadata for this session & mode
+                    session_meta = {
+                        "session_id": session_id,
+                        "query": last_query,
+                        "positions": group.sort_values("position")["position"].head(n_results).tolist(),
+                        "urls": group.sort_values("position")["url"].head(n_results).tolist(),
+                        "visited": [int(x) for x in y_true]
+                    }
+
                     logger.info(f"y_true: {y_true}")
                     logger.info(f"y_pred: {y_pred}")
                     results[mode]["accuracy"].append(accuracy_score(y_true, y_pred))
@@ -653,6 +662,7 @@ def _click_llm(model, search_results, source_articles, folds, prompt, instructio
                     # Save y_true and y_pred
                     preds[mode]["y_true"].append(y_true)
                     preds[mode]["y_pred"].append(y_pred)
+                    preds[mode]["sessions"].append(session_meta)
 
     # Average results and create DataFrame
     summary = []
@@ -684,7 +694,7 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
 
     results = {name: {"accuracy": [], "precision": [], "recall": [], "f1": []}
                for name in mode_column_map.keys()}
-    preds = {name: {"y_true": [], "y_pred": []} for name in mode_column_map.keys()}
+    preds = {name: {"y_true": [], "y_pred": [], "sessions": []} for name in mode_column_map.keys()}
 
     # Helper to fill placeholders in templates
     def fill_template(template: str, article_text: str, last_query: str, serp_entry: str, clicked_text: str):
@@ -762,7 +772,7 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
                         if click_decision:
                             # read the clicked page (inject clicked page text into clicked_pages_text)
                             try:
-                                clicked_url = group.sort_values("position").iloc[idx]["article"]
+                                clicked_url = group.sort_values("position").iloc[idx]["url"]
                                 clicked_text = read_scraped_text_for_url(clicked_url) or ""
                                 # append clicked page entry (serp_entry) followed by the scraped text.
                                 clicked_pages_text += f"\n{serp_entry}\n{clicked_text}"
@@ -804,6 +814,21 @@ def _click_agent_llm(model, search_results, source_articles, folds, prompt_first
                     
                     preds[mode]["y_true"].append(y_true)
                     preds[mode]["y_pred"].append(y_pred)
+                    # session metadata captured during agent run
+                    try:
+                        sess_positions = group.sort_values("position")["position"].head(n_results).tolist()
+                        sess_urls = group.sort_values("position")["url"].head(n_results).tolist()
+                    except Exception:
+                        sess_positions = list(range(1, n_results + 1))
+                        sess_urls = [None] * n_results
+                    session_meta = {
+                        "session_id": session_id,
+                        "query": last_query,
+                        "positions": sess_positions,
+                        "urls": sess_urls,
+                        "visited": [int(x) for x in y_true]
+                    }
+                    preds[mode]["sessions"].append(session_meta)
     # build DataFrame
     summary = []
     for mode in mode_column_map.keys():
@@ -1397,6 +1422,10 @@ class SimLLM:
                     click_distributions = compute_click_distributions(preds)
                     # Save click distributions outside of "metrics" under a dedicated key
                     aux_dict.setdefault("click_distributions", {})[condition] = click_distributions
+                    try:
+                        aux_dict.setdefault("preds", {})[condition] = preds
+                    except Exception:
+                        logger.exception("Failed saving preds into aux_dict")
                 except Exception:
                     logger.exception("Failed computing click distributions from preds")
                 try:
@@ -1448,6 +1477,10 @@ class SimLLM:
                     click_distributions = compute_click_distributions(preds)
                     # Save click distributions outside of "metrics" under a dedicated key
                     aux_dict.setdefault("click_distributions", {})[condition] = click_distributions
+                    try:
+                        aux_dict.setdefault("preds", {})[condition] = preds
+                    except Exception:
+                        logger.exception("Failed saving preds into aux_dict")
                 except Exception:
                     logger.exception("Failed computing click distributions from preds")
 

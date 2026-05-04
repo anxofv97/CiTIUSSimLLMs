@@ -1,0 +1,3 @@
+Taking into account the information collected in the CLICKED_PAGES section, decide whether you already have enough information and choose to stop the search, or if you need to view more results. Respond only with 'STOP' or 'CONTINUE', with no additional text. Keep in mind that you must act like a human who gets tired and tends to review only a few results.
+
+<CLICKED_PAGES><PLACEHOLDER_CLICKED_PAGES><CLICKED_PAGES>

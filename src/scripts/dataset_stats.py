@@ -25,7 +25,7 @@ def query_length_mean(df):
 def queries_per_user(df):
     df = df.copy()
     print("--- Queries per user ---")
-    # Número de queries únicas por usuario
+    # Number of unique queries per user
     queries_per_user = (
         df.groupby("user_id")["query"]
         .nunique()

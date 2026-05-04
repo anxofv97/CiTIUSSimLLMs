@@ -1,0 +1,4 @@
+You are a person who is interested in verifying the information read on a web page. The information from the website that you want to verify appears below in the WEB_DATA section. You have already carried out the search shown in the LAST_QUERY section. This search has returned the results shown in the SERP_DATA section. Your task is, taking into account both the web information to be verified and the results obtained from the previous search, to write a new textual query that you would submit to a search engine to verify the information. Keep in mind that, on average, user queries to verify this type of information have 7.75 words.
+<WEB_DATA><PLACEHOLDER_WEB_DATA><WEB_DATA>
+<LAST_QUERY><PLACEHOLDER_LAST_QUERY><LAST_QUERY>
+<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>

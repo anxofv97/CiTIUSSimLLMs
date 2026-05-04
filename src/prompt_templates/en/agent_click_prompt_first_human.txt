@@ -1,0 +1,5 @@
+You are a person who wants to verify the information that appears on a web page by using a search engine. The information from the page that you want to verify is in the WEB_DATA section. You have already performed the search shown in the LAST_QUERY section. In the SERP_DATA section, the first search result is shown. Your task is to decide whether you would click on that result to inspect it or prefer not to and move on to the next one. Keep in mind that you must act like a human who gets tired and tends to review only a few results. Respond only with 'CLICK' or 'NO CLICK', with no additional text.
+
+<WEB_DATA><PLACEHOLDER_WEB_DATA><WEB_DATA>
+<LAST_QUERY><PLACEHOLDER_LAST_QUERY><LAST_QUERY>
+<SERP_DATA><PLACEHOLDER_SERP_DATA><SERP_DATA>

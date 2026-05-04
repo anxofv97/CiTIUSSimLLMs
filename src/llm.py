@@ -139,11 +139,138 @@ class LazyLLM:
             if instructions:
                 self._gemma_history.append({"role": "system", "content": instructions})
 
+    def _ensure_model_loaded(self):
+        if self.model is None or self.tokenizer is None:
+            self._initialize_model()
+
+    def _hf_chat_generate(
+        self,
+        history: List[dict],
+        prompt: str,
+        instructions: Optional[str],
+        keep_history: bool,
+        max_new_tokens: int,
+        temperature: float,
+        model_label: str,
+    ) -> Tuple[str, str]:
+        """
+        Generic chat generate for HF-based tokenizers/models (qwen3, mistral, gemma).
+
+        Returns (full_prompt_plus_output, generated_text).
+        """
+        # Initialize model/tokenizer if needed
+        self._ensure_model_loaded()
+
+        # If keep_history requested and history empty, initialize using persistent instructions
+        if keep_history and len(history) == 0:
+            self.reset_conversation(instructions)
+
+        # Build messages depending on keep_history
+        if keep_history:
+            if instructions:
+                non_system = [m for m in history if m.get("role") != "system"]
+                temp_messages = [{"role": "system", "content": instructions}] + non_system
+                temp_messages.append({"role": "user", "content": prompt})
+                messages = temp_messages
+                history.append({"role": "user", "content": prompt})
+            else:
+                history.append({"role": "user", "content": prompt})
+                messages = list(history)
+        else:
+            msgs = []
+            if instructions:
+                msgs.append({"role": "system", "content": instructions})
+            msgs.append({"role": "user", "content": prompt})
+            messages = msgs
+
+        logger.info(f"Starting inference with {model_label} model...")
+        start_time = datetime.now()
+
+        # Build chat prompt, with gemma fallback handled here
+        try:
+            chat_prompt = self.tokenizer.apply_chat_template(
+                messages,
+                tokenize=False,
+                add_generation_prompt=True
+            )
+        except Exception:
+            parts = []
+            for m in messages:
+                parts.append(f"{m.get('role', 'user').upper()}: {m.get('content', '')}")
+            parts.append("ASSISTANT: ")
+            chat_prompt = "\n".join(parts)
+
+        logger.debug(f"Chat prompt ({model_label}): {chat_prompt}")
+
+        inputs = self.tokenizer(chat_prompt, return_tensors="pt").to(self.model.device)
+
+        try:
+            input_tokens = inputs["input_ids"].shape[1]
+        except Exception:
+            input_tokens = None
+
+        outputs = self.model.generate(
+            **inputs,
+            max_new_tokens=max_new_tokens,
+            do_sample=True,
+            temperature=temperature,
+            top_p=0.9
+        )
+
+        end_time = datetime.now()
+        processing_time = (end_time - start_time).total_seconds()
+        logger.info(f"Inference completed in {processing_time:.2f} seconds")
+
+        generated_tokens = None
+        try:
+            total_tokens = outputs.shape[1] if outputs.dim() == 2 else outputs.shape[0]
+        except Exception:
+            total_tokens = None
+
+        try:
+            start_idx = inputs["input_ids"].shape[1]
+        except Exception:
+            start_idx = None
+
+        try:
+            if total_tokens is not None and input_tokens is not None:
+                generated_tokens = max(0, total_tokens - input_tokens)
+                logger.info(f"[{model_label}] input tokens={input_tokens}, generated tokens={generated_tokens}")
+            elif total_tokens is not None and start_idx is not None:
+                generated_tokens = max(0, total_tokens - start_idx)
+                logger.info(f"[{model_label}] input tokens=unknown (fallback start_idx={start_idx}), generated tokens={generated_tokens}")
+        except Exception:
+            logger.debug(f"Could not compute token counts for {model_label} response.", exc_info=True)
+
+        # Extract generated text after the prompt portion
+        try:
+            use_start = start_idx if start_idx is not None else 0
+            generated_text = self.tokenizer.decode(outputs[0][use_start:], skip_special_tokens=True)
+        except Exception:
+            generated_text = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+
+        # Detect truncation
+        try:
+            if generated_tokens is not None and generated_tokens >= max_new_tokens:
+                logger.warning(
+                    f"[{model_label}] Generation may be truncated: generated_tokens={generated_tokens} >= max_new_tokens={max_new_tokens}. "
+                    f"Consider increasing `max_new_tokens`."
+                )
+        except Exception:
+            logger.debug(f"Failed to evaluate truncation for {model_label} response.", exc_info=True)
+
+        logger.debug(f"{model_label} generated text: {generated_text}")
+
+        if keep_history:
+            history.append({"role": "assistant", "content": generated_text})
+
+        return chat_prompt + generated_text, generated_text
+
     def run_prompt(
         self,
         prompt: str,
         instructions: Optional[str] = None,
-        max_new_tokens: int = 1024,
+        max_new_tokens: int = 256,
         temperature: float = 0.7,
         keep_history: bool = False
     ) -> Tuple[str, str]:
@@ -223,6 +350,17 @@ class LazyLLM:
             except Exception:
                 logger.debug("Could not compute token counts for gpt response.", exc_info=True)
 
+            # Detect possible truncation: if generated tokens reached the requested max
+            try:
+                if 'generated_tokens' in locals() and generated_tokens is not None:
+                    if generated_tokens >= max_new_tokens:
+                        logger.warning(
+                            f"[gpt] Generation may be truncated: generated_tokens={generated_tokens} >= max_new_tokens={max_new_tokens}. "
+                            f"Consider increasing `max_new_tokens` or lowering temperature."
+                        )
+            except Exception:
+                logger.debug("Failed to evaluate truncation for gpt response.", exc_info=True)
+
             generated_ids = outputs[0]
             response = self.tokenizer.decode(generated_ids, skip_special_tokens=False)
 
@@ -244,238 +382,11 @@ class LazyLLM:
                     logger.debug("Failed to append assistant message to gpt history (unexpected Message API).")
             return response, final_message
 
-        elif self.model_name == "qwen3":  # qwen3
-            # If keep_history and no history, initialize
-            if keep_history and len(self._qwen_history) == 0:
-                self.reset_conversation(instructions)
-            # Prepare messages (ephemeral or persistent)
-            if keep_history:
-                # do not mutate history if only a temporary override is desired:
-                if instructions:
-                    # build a temporary copy of the history with overridden system instructions
-                    non_system = [m for m in self._qwen_history if m.get("role") != "system"]
-                    temp_messages = [{"role": "system", "content": instructions}] + non_system
-                    temp_messages.append({"role": "user", "content": prompt})
-                    messages = temp_messages
-                    self._qwen_history.append({"role": "user", "content": prompt})
-                else:
-                    # normal behavior: use history as is
-                    self._qwen_history.append({"role": "user", "content": prompt})
-                    messages = list(self._qwen_history)
-            else:
-                msgs = []
-                if instructions:
-                    msgs.append({"role": "system", "content": instructions})
-                msgs.append({"role": "user", "content": prompt})
-                messages = msgs
-
-            logger.info("Starting inference with Qwen3 model...")
-            start_time = datetime.now()
-
-            chat_prompt = self.tokenizer.apply_chat_template(
-                messages,
-                tokenize=False,
-                add_generation_prompt=True
-            )
-            logger.debug(f"Chat prompt: {chat_prompt}")
-
-            inputs = self.tokenizer(chat_prompt, return_tensors="pt").to(self.model.device)
-
-            # Count input tokens for qwen3
-            try:
-                input_tokens = inputs["input_ids"].shape[1]
-            except Exception:
-                input_tokens = None
-
-            outputs = self.model.generate(
-                **inputs,
-                max_new_tokens=max_new_tokens,
-                do_sample=True,
-                temperature=temperature,
-                top_p=0.9
-            )
-
-            end_time = datetime.now()
-            processing_time = (end_time - start_time).total_seconds()
-            logger.info(f"Inference completed in {processing_time:.2f} seconds")
-
-            # Log: number of input tokens and generated tokens (qwen3)
-            try:
-                total_tokens = outputs.shape[1] if outputs.dim() == 2 else outputs.shape[0]
-                if input_tokens is None:
-                    # fallback: calculate start_idx to estimate generated tokens
-                    start_idx = inputs["input_ids"].shape[1]
-                    generated_tokens = max(0, total_tokens - start_idx)
-                    logger.info(f"[qwen3] input tokens=unknown (fallback start_idx={start_idx}), generated tokens={generated_tokens}")
-                else:
-                    generated_tokens = max(0, total_tokens - input_tokens)
-                    logger.info(f"[qwen3] input tokens={input_tokens}, generated tokens={generated_tokens}")
-            except Exception:
-                logger.debug("Could not compute token counts for qwen3 response.", exc_info=True)
-
-            start_idx = inputs["input_ids"].shape[1]
-            generated_text = self.tokenizer.decode(outputs[0][start_idx:], skip_special_tokens=True)
-            logger.debug(f"Generated text: {generated_text}")
-
-            if keep_history:
-                self._qwen_history.append({"role": "assistant", "content": generated_text})
-            
-            return chat_prompt + generated_text, generated_text
+        elif self.model_name == "qwen3":
+            return self._hf_chat_generate(self._qwen_history, prompt, instructions, keep_history, max_new_tokens, temperature, "qwen3")
         elif self.model_name == "mistral":
-            # If keep_history and no history, initialize
-            if keep_history and len(self._mistral_history) == 0:
-                self.reset_conversation(instructions)
-            if keep_history:
-                # If instructions are passed, build temporary copy with system override
-                if instructions:
-                    non_system = [m for m in self._mistral_history if m.get("role") != "system"]
-                    temp_messages = [{"role": "system", "content": instructions}] + non_system
-                    temp_messages.append({"role": "user", "content": prompt})
-                    messages = temp_messages
-                    self._mistral_history.append({"role": "user", "content": prompt})
-                else:
-                    # normal behavior: use history as is
-                    self._mistral_history.append({"role": "user", "content": prompt})
-                    messages = list(self._mistral_history)
-            else:
-                msgs = []
-                if instructions:
-                    msgs.append({"role": "system", "content": instructions})
-                msgs.append({"role": "user", "content": prompt})
-                messages = msgs
-
-            logger.info("Starting inference with Mistral model...")
-            start_time = datetime.now()
-
-            chat_prompt = self.tokenizer.apply_chat_template(
-                messages,
-                tokenize=False,
-                add_generation_prompt=True
-            )
-            logger.debug(f"Chat prompt: {chat_prompt}")
-
-            inputs = self.tokenizer(chat_prompt, return_tensors="pt").to(self.model.device)
-
-            # Count input tokens for mistral
-            try:
-                input_tokens = inputs["input_ids"].shape[1]
-            except Exception:
-                input_tokens = None
-
-            outputs = self.model.generate(
-                **inputs,
-                max_new_tokens=max_new_tokens,
-                do_sample=True,
-                temperature=temperature,
-                top_p=0.9
-            )
-
-            end_time = datetime.now()
-            processing_time = (end_time - start_time).total_seconds()
-            logger.info(f"Inference completed in {processing_time:.2f} seconds")
-
-            # Log: number of input tokens and generated tokens (mistral)
-            try:
-                total_tokens = outputs.shape[1] if outputs.dim() == 2 else outputs.shape[0]
-                if input_tokens is None:
-                    start_idx = inputs["input_ids"].shape[1]
-                    generated_tokens = max(0, total_tokens - start_idx)
-                    logger.info(f"[mistral] input tokens=unknown (fallback start_idx={start_idx}), generated tokens={generated_tokens}")
-                else:
-                    generated_tokens = max(0, total_tokens - input_tokens)
-                    logger.info(f"[mistral] input tokens={input_tokens}, generated tokens={generated_tokens}")
-            except Exception:
-                logger.debug("Could not compute token counts for mistral response.", exc_info=True)
-
-            start_idx = inputs["input_ids"].shape[1]
-            generated_text = self.tokenizer.decode(outputs[0][start_idx:], skip_special_tokens=True)
-            logger.debug(f"Mistral generated text: {generated_text}")
-
-            if keep_history:
-                self._mistral_history.append({"role": "assistant", "content": generated_text})
-                print("Updated Mistral history:", self._mistral_history)
-
-            return chat_prompt + generated_text, generated_text
+            return self._hf_chat_generate(self._mistral_history, prompt, instructions, keep_history, max_new_tokens, temperature, "mistral")
         elif self.model_name == "gemma":
-            # Basic support for google/gemma-3-1b-it
-            if keep_history and len(self._gemma_history) == 0:
-                self.reset_conversation(instructions)
-
-            if keep_history:
-                if instructions:
-                    non_system = [m for m in self._gemma_history if m.get("role") != "system"]
-                    temp_messages = [{"role": "system", "content": instructions}] + non_system
-                    temp_messages.append({"role": "user", "content": prompt})
-                    messages = temp_messages
-                    self._gemma_history.append({"role": "user", "content": prompt})
-                else:
-                    self._gemma_history.append({"role": "user", "content": prompt})
-                    messages = list(self._gemma_history)
-            else:
-                msgs = []
-                if instructions:
-                    msgs.append({"role": "system", "content": instructions})
-                msgs.append({"role": "user", "content": prompt})
-                messages = msgs
-            
-            logger.info("Starting inference with Gemma model...")
-            start_time = datetime.now()
-
-            # Try to use chat template from tokenizer if exists, otherwise simple fallback
-            try:
-                chat_prompt = self.tokenizer.apply_chat_template(
-                    messages,
-                    tokenize=False,
-                    add_generation_prompt=True
-                )
-            except Exception:
-                # Fallback: simply concatenate roles
-                parts = []
-                for m in messages:
-                    parts.append(f"{m.get('role', 'user').upper()}: {m.get('content', '')}")
-                parts.append("ASSISTANT: ")
-                chat_prompt = "\n".join(parts)
-
-            logger.debug(f"Chat prompt (gemma): {chat_prompt}")
-
-            inputs = self.tokenizer(chat_prompt, return_tensors="pt").to(self.model.device)
-
-            try:
-                input_tokens = inputs["input_ids"].shape[1]
-            except Exception:
-                input_tokens = None
-
-            outputs = self.model.generate(
-                **inputs,
-                max_new_tokens=max_new_tokens,
-                do_sample=True,
-                temperature=temperature,
-                top_p=0.9
-            )
-            
-            end_time = datetime.now()
-            processing_time = (end_time - start_time).total_seconds()
-            logger.info(f"Inference completed in {processing_time:.2f} seconds")
-
-            try:
-                total_tokens = outputs.shape[1] if outputs.dim() == 2 else outputs.shape[0]
-                if input_tokens is None:
-                    start_idx = inputs["input_ids"].shape[1]
-                    generated_tokens = max(0, total_tokens - start_idx)
-                    logger.info(f"[gemma] input tokens=unknown (fallback start_idx={start_idx}), generated tokens={generated_tokens}")
-                else:
-                    generated_tokens = max(0, total_tokens - input_tokens)
-                    logger.info(f"[gemma] input tokens={input_tokens}, generated tokens={generated_tokens}")
-            except Exception:
-                logger.debug("Could not compute token counts for gemma response.", exc_info=True)
-
-            start_idx = inputs["input_ids"].shape[1]
-            generated_text = self.tokenizer.decode(outputs[0][start_idx:], skip_special_tokens=True)
-            logger.debug(f"Gemma generated text: {generated_text}")
-
-            if keep_history:
-                self._gemma_history.append({"role": "assistant", "content": generated_text})
-                
-            return chat_prompt + generated_text, generated_text
+            return self._hf_chat_generate(self._gemma_history, prompt, instructions, keep_history, max_new_tokens, temperature, "gemma")
         else:
             raise ValueError(f"Unsupported model name: {self.model_name}")

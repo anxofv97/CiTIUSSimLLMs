@@ -1,0 +1,1 @@
+Only write the list of clicks you would make, with a 1 in the positions you would click and a 0 in those you would not. This list must always be of size 10. Avoid additional explanations. Example response: "[1,0,0,1,0,0,0,0,0,0]".

@@ -3,7 +3,7 @@ import json
 import os
 
 from src.sim import SimLLM
-from prompts import get_initial_query_prompt, get_reformulation_query_prompt, get_click_prompt, get_stopping_prompt, get_agent_click_prompt
+from src.prompts import get_initial_query_prompt, get_reformulation_query_prompt, get_click_prompt, get_stopping_prompt, get_agent_click_prompt
 # Config logging from file
 def setup_logging(config_file="./logging_config.json"):
     with open(config_file, "r") as f:

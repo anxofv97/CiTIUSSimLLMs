@@ -1,0 +1,2 @@
+You are a person who is interested in verifying the information read on a web page. The information from the website that you want to verify appears below in the WEB_DATA section. Your task is to write the textual query that you would submit to a search engine to verify that information. Keep in mind that, on average, user queries to verify this type of information have 7.75 words.
+<WEB_DATA><PLACEHOLDER_WEB_DATA><WEB_DATA>

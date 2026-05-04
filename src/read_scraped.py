@@ -11,11 +11,13 @@ def _resolve_outdir(outdir: str) -> Path:
         p = (PROJECT_ROOT / p).resolve()
     return p
 
-def read_scraped_text_for_url(url: str, outdir: str = "scraped_pages", encoding: str = "utf-8") -> Optional[str]:
+def read_scraped_text_for_url(url: str, outdir: str = "scraped_pages", encoding: str = "utf-8", max_chars: Optional[int] = 10000) -> Optional[str]:
     """
     Searches in `outdir/index.json` for the entry for `url` and returns the content of the
     saved file (string) if it exists and is readable. If not, returns None.
     - outdir: can be relative (resolved with respect to the project root).
+    - max_chars: optional maximum number of characters to return. If provided and non-negative,
+        only the first `max_chars` characters of the file will be returned (useful to limit prompt size).
     """
     if not url:
         return None
@@ -45,7 +47,10 @@ def read_scraped_text_for_url(url: str, outdir: str = "scraped_pages", encoding:
             candidate = _resolve_file_path(entry.get("file"))
             if candidate:
                 try:
-                    return candidate.read_text(encoding=encoding)
+                    text = candidate.read_text(encoding=encoding)
+                    if max_chars is not None and max_chars >= 0:
+                        return text[:max_chars]
+                    return text
                 except Exception:
                     return None
 
@@ -56,7 +61,10 @@ def read_scraped_text_for_url(url: str, outdir: str = "scraped_pages", encoding:
             candidate = _resolve_file_path(entry.get("file"))
             if candidate:
                 try:
-                    return candidate.read_text(encoding=encoding)
+                    text = candidate.read_text(encoding=encoding)
+                    if max_chars is not None and max_chars >= 0:
+                        return text[:max_chars]
+                    return text
                 except Exception:
                     return None
 
@@ -67,7 +75,10 @@ def read_scraped_text_for_url(url: str, outdir: str = "scraped_pages", encoding:
             candidate = _resolve_file_path(entry.get("file"))
             if candidate:
                 try:
-                    return candidate.read_text(encoding=encoding)
+                    text = candidate.read_text(encoding=encoding)
+                    if max_chars is not None and max_chars >= 0:
+                        return text[:max_chars]
+                    return text
                 except Exception:
                     return None
 
