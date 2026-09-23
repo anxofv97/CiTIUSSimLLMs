@@ -15,7 +15,7 @@ source ~/.bashrc
 source transformers_env/bin/activate
 export LC_ALL=C.UTF-8
 export LANG=C.UTF-8
-python main_CIKM.py
+python main_paper.py
 
 # Queue job: sbatch slurm.sh
 # Check job status: squeue

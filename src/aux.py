@@ -74,6 +74,44 @@ def calculate_metrics(selection_dict, ref_dict):
 
     return bleu_scores
 
+def calculate_bertscore(selection_dict, ref_dict, lang="en"):
+    """
+    Calculate BERTScore (F1) for selections vs references.
+
+    selection_dict / ref_dict have the same structure as in calculate_metrics
+    (tokenized hypotheses/references), so tokens are joined back into strings
+    before scoring.
+    """
+    from bert_score import score as bert_score_fn
+
+    bertscore_scores = {}
+    for mode in selection_dict:
+        hypotheses = []
+        references = []
+        for url, selections in selection_dict[mode].items():
+            if url in ref_dict:
+                refs = ref_dict[url]
+                ref_texts = [" ".join(ref) for ref in refs]
+                for sel in selections:  # Compare each generated selection with all references for that URL
+                    if sel:
+                        hypotheses.append(" ".join(sel))
+                        references.append(ref_texts)
+        if hypotheses and references:
+            try:
+                _, _, f1 = bert_score_fn(hypotheses, references, lang=lang, verbose=False)
+                bertscore_scores[mode] = f1.mean().item()
+            except Exception:
+                logger.exception(f"BERTScore calculation failed for mode \"{mode}\"")
+                bertscore_scores[mode] = 0.0
+        else:
+            bertscore_scores[mode] = 0.0
+
+    logger.info("BERTScore (F1) scores:")
+    for mode, score in bertscore_scores.items():
+        logger.info(f" - {mode}: {score:.4f}")
+
+    return bertscore_scores
+
 def add_means(metrics_dict: dict):
     """
     Add to metrics_dict a "mean" mode that contains the average of all metrics.

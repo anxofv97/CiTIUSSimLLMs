@@ -18,7 +18,7 @@ from pyclick.click_models.DBN import DBN
 from pyclick.click_models.DCM import DCM
 from pyclick.search_session import SearchResult, SearchSession
 
-from .aux import remove_stopwords, remove_duplicates, next_poisson, calculate_metrics, add_means, save_results_csv, \
+from .aux import remove_stopwords, remove_duplicates, next_poisson, calculate_metrics, calculate_bertscore, add_means, save_results_csv, \
     last_click_position, compute_click_distributions
 from .llm import LazyLLM
 from .read_scraped import read_scraped_text_for_url
@@ -366,8 +366,9 @@ def _calculate_metrics_initial_query(selection_dict, search_results):
                 ref_dict[url] = []
             ref_dict[url].append(tokens)
     
-    bleu_scores= calculate_metrics(selection_dict, ref_dict)
-    return bleu_scores
+    bleu_scores = calculate_metrics(selection_dict, ref_dict)
+    bertscore_scores = calculate_bertscore(selection_dict, ref_dict)
+    return bleu_scores, bertscore_scores
 
 ###########################
 ###### Reformulation ######
@@ -523,7 +524,8 @@ def _calculate_metrics_reformulation(selection_dict, remaining_search_results):
             ref_dict[url].append(tokens)
     
     bleu_scores = calculate_metrics(selection_dict, ref_dict)
-    return bleu_scores
+    bertscore_scores = calculate_bertscore(selection_dict, ref_dict)
+    return bleu_scores, bertscore_scores
 
 ############################
 ##### Click prediction #####
@@ -1272,9 +1274,10 @@ class SimLLM:
                     selection_dict = _initial_query_baseline_selection(self.source_articles, repetitions)
                     if self.save_queries:
                         aux_dict["queries"] = selection_dict
-                    bleu_scores = _calculate_metrics_initial_query(selection_dict, search_results)
+                    bleu_scores, bertscore_scores = _calculate_metrics_initial_query(selection_dict, search_results)
                     aux_dict["metrics"][condition] = {
-                        "BLEU": bleu_scores
+                        "BLEU": bleu_scores,
+                        "BERTScore": bertscore_scores
                     }
                 except Exception:
                     logger.exception("Initial Query Baseline run failed")
@@ -1299,9 +1302,10 @@ class SimLLM:
                         query_dict = _initial_query_llm(self.model, self.source_articles, prompt=prompt, instructions=instructions, repetitions=repetitions, temperature=temperature)
                         if self.save_queries:
                             aux_dict["queries"] = query_dict
-                        bleu_scores = _calculate_metrics_initial_query(query_dict, search_results)
+                        bleu_scores, bertscore_scores = _calculate_metrics_initial_query(query_dict, search_results)
                         aux_dict["metrics"][condition] = {
-                            "BLEU": bleu_scores
+                            "BLEU": bleu_scores,
+                            "BERTScore": bertscore_scores
                         }
                     except Exception:
                         logger.exception("Initial Query LLM run failed")
@@ -1329,9 +1333,10 @@ class SimLLM:
                     selection_dict = _reformulation_baseline_selection(first_search_results, repetitions)
                     if self.save_queries:
                         aux_dict["queries"] = selection_dict
-                    bleu_scores = _calculate_metrics_reformulation(selection_dict, second_search_results)
+                    bleu_scores, bertscore_scores = _calculate_metrics_reformulation(selection_dict, second_search_results)
                     aux_dict["metrics"][condition] = {
-                        "BLEU": bleu_scores
+                        "BLEU": bleu_scores,
+                        "BERTScore": bertscore_scores
                     }
                 except Exception:
                     logger.exception("Reformulation Baseline run failed")
@@ -1360,9 +1365,10 @@ class SimLLM:
                         query_dict = _reformulation_llm(self.model, self.source_articles, first_search_results, prompt=prompt, instructions=instructions, repetitions=repetitions, temperature=temperature)
                         if self.save_queries:
                             aux_dict["queries"] = query_dict
-                        bleu_scores = _calculate_metrics_reformulation(query_dict, second_search_results)
+                        bleu_scores, bertscore_scores = _calculate_metrics_reformulation(query_dict, second_search_results)
                         aux_dict["metrics"][condition] = {
-                            "BLEU": bleu_scores
+                            "BLEU": bleu_scores,
+                            "BERTScore": bertscore_scores
                         }
                     except Exception:
                         logger.exception("Reformulation query LLM run failed")

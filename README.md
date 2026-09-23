@@ -25,11 +25,6 @@ Note: For gemma usage, a HuggingFace token (HF_TOKEN) is required (also, the acc
 ## Dataset
 Dataset should be put in *user_study_data* folder. It was obtained upon request to Elsweiler et al. so we can't publish it here.
 
-## Configuration for gpt-oss use
-To avoid memory crashes.
-```bash
-export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-```
 ## Use
 
 Run the main script:
@@ -38,9 +33,9 @@ Run the main script:
 python3 main.py
 ```
 
-To run the exact code in the CIKM paper, run the following script:
+To run the exact code in the paper, run the following script:
 ```bash
-python3 main_CIKM.py
+python3 main_paper.py
 ```
 
 You can also use the corresponding SLURM scripts for both modes:
@@ -48,7 +43,7 @@ You can also use the corresponding SLURM scripts for both modes:
 sbatch slurm.sh
 ```
 ```bash
-sbatch slurm_CIKM.sh
+sbatch slurm_paper.sh
 ```
 
 ## License

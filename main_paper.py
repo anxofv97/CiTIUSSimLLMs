@@ -34,46 +34,37 @@ if __name__=="__main__":
     # Baselines
     simllm.run_initial_query_baseline(repetitions=10)
     simllm.run_reformulation_baseline(repetitions=10)
-    simllm.run_click_baseline(repetitions=10)
-    simllm.run_stopping_baseline([1,2,3,4,5,6,7,8,9,10])
-    simllm.save_results(output_file="./data_out/baselines.json", metrics_csv=True)
+    #simllm.run_click_baseline(repetitions=10)
+    #simllm.run_stopping_baseline([1,2,3,4,5,6,7,8,9,10])
+    simllm.save_results(output_file="./data_out/bert_scores/baselines.json", metrics_csv=True)
 
     # Initial Query runs
     simllm = SimLLM("qwen3", save_queries=False, condition_list=['no_boost', 'read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10, enable_notifications=True)
     simllm.run_initial_query(prompt=iq_prompt, instructions=iq_instructions, repetitions=10)
-    simllm.save_results(output_file="./data_out/init_qwen3.json", metrics_csv=True)
+    simllm.save_results(output_file="./data_out/bert_scores/init_qwen3.json", metrics_csv=True)
     # Mistral Initial Query
     simllm = SimLLM("mistral", save_queries=False, condition_list=['no_boost', 'read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10, enable_notifications=True)
     simllm.run_initial_query(prompt=iq_prompt, instructions=iq_instructions, repetitions=10)
-    simllm.save_results(output_file="./data_out/init_mistral.json", metrics_csv=True)
+    simllm.save_results(output_file="./data_out/bert_scores/init_mistral.json", metrics_csv=True)
     # Gemma Initial Query
     simllm = SimLLM("gemma", save_queries=False, condition_list=['no_boost', 'read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10, enable_notifications=True)
     simllm.run_initial_query(prompt=iq_prompt, instructions=iq_instructions, repetitions=10)
-    simllm.save_results(output_file="./data_out/init_gemma.json", metrics_csv=True)
-    # GPT Initial Query
-    simllm = SimLLM("gpt", save_queries=False, condition_list=['no_boost', 'read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10, enable_notifications=True)
-    simllm.run_initial_query(prompt=iq_prompt, instructions=iq_instructions, repetitions=10)
-    simllm.save_results(output_file="./data_out/init_gpt.json", metrics_csv=True)
+    simllm.save_results(output_file="./data_out/bert_scores/init_gemma.json", metrics_csv=True)
     
     # Reformulation runs
     simllm = SimLLM("qwen3", save_queries=False, condition_list=['no_boost', 'read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10, enable_notifications=True)
     simllm.run_reformulation(prompt=ref_prompt, instructions=ref_instructions, repetitions=10)
-    simllm.save_results(output_file="./data_out/reform_qwen3.json", metrics_csv=True)
+    simllm.save_results(output_file="./data_out/bert_scores/reform_qwen3.json", metrics_csv=True)
     # Mistral Reformulation
     simllm = SimLLM("mistral", save_queries=False, condition_list=['no_boost', 'read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10, enable_notifications=True)
     simllm.run_reformulation(prompt=ref_prompt, instructions=ref_instructions, repetitions=10)
-    simllm.save_results(output_file="./data_out/reform_mistral.json", metrics_csv=True)
+    simllm.save_results(output_file="./data_out/bert_scores/reform_mistral.json", metrics_csv=True)
     # Gemma Reformulation
     simllm = SimLLM("gemma", save_queries=False, condition_list=['no_boost', 'read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10, enable_notifications=True)
     simllm.run_reformulation(prompt=ref_prompt, instructions=ref_instructions, repetitions=10)
-    simllm.save_results(output_file="./data_out/reform_gemma.json", metrics_csv=True)
-    # GPT Reformulation
-    simllm = SimLLM("gpt", save_queries=False, condition_list=['no_boost', 'read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10, enable_notifications=True)
-    simllm.run_reformulation(prompt=ref_prompt, instructions=ref_instructions, repetitions=10)
-    simllm.save_results(output_file="./data_out/reform_gpt.json", metrics_csv=True)
-
+    simllm.save_results(output_file="./data_out/bert_scores/reform_gemma.json", metrics_csv=True)
     # Click runs
-    simllm = SimLLM("qwen3", save_queries=False, condition_list=['no_boost', 'read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10, enable_notifications=True)
+    """simllm = SimLLM("qwen3", save_queries=False, condition_list=['no_boost', 'read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10, enable_notifications=True)
     simllm.run_click(prompt=click_prompt, instructions=click_instructions, repetitions=10, temperature=0.7)
     simllm.run_click(prompt=click_prompt_person, instructions=click_instructions, repetitions=10, temperature=0.7)
     simllm.run_click_agent(prompt_first=prompt_first, prompt_next=prompt_next, instructions=agent_click_instructions, stop_prompt=stop_prompt, stop_instructions=stop_instructions, repetitions=10, temperature=0.7)
@@ -92,9 +83,4 @@ if __name__=="__main__":
     simllm.run_click(prompt=click_prompt_person, instructions=click_instructions, repetitions=10, temperature=0.7)
     simllm.run_click_agent(prompt_first=prompt_first, prompt_next=prompt_next, instructions=agent_click_instructions, stop_prompt=stop_prompt, stop_instructions=stop_instructions, repetitions=10, temperature=0.7)
     simllm.run_click_agent(prompt_first=prompt_first_human, prompt_next=prompt_next, instructions=agent_click_instructions, stop_prompt=stop_prompt_human, stop_instructions=stop_instructions, repetitions=10, temperature=0.7)
-    simllm.save_results(output_file="./data_out/click_mistral_fix_simple_no_human.json", metrics_csv=True)
-
-    simllm = SimLLM("gpt", save_queries=False, condition_list=['no_boost', 'read_all', 'multiple_queries', 'own_words', 'read_1st'], number_folds=10, enable_notifications=True)
-    simllm.run_click(prompt=click_prompt, instructions=click_instructions, repetitions=10, temperature=0.7)
-    simllm.run_click(prompt=click_prompt_person, instructions=click_instructions, repetitions=10, temperature=0.7)
-    simllm.save_results(output_file="./data_out/click_gpt_fix_simple_no_human.json", metrics_csv=True)
+    simllm.save_results(output_file="./data_out/click_mistral_fix_simple_no_human.json", metrics_csv=True)"""
